@@ -120,6 +120,22 @@ Each line page also shows the **scheduled** time from the first to the last stop
 slack to the timetable: punctuality then improves without the trams or buses getting any faster. We show it so that
 this is visible.
 
+## Your departure from a stop
+
+Each stop has a page per line and direction that answers: *"How often was my tram at around this time on time?"*
+
+- One **departure** is one scheduled time in the timetable, for example 07:56 on weekdays. We look it up on every
+  day of the selected period that has the same type of day: Monday to Friday, Saturdays or Sundays. Public holidays
+  are counted by their weekday.
+- A departure counts as **on time** under the same rule as everywhere else (VBZ's own, or the strict one).
+- A **cancelled** departure counts as a day the vehicle did not come on time: for you at the stop, it did not come.
+- Days on which the departure ran but **has no measured time** are left out, because we cannot tell whether it
+  was on time. The page says how many these were.
+- Only departures that were scheduled on **at least 3 days** of the period are shown, so a one-off extra trip
+  or a short timetable change does not appear as a regular departure.
+- The last stop of a trip has no departure, so it has no page for that line and direction.
+- Stops and lines appear only if the line served the stop on at least 30 days of the past year.
+
 ## Time of day
 
 - **Rush hours:** Monday to Friday, 06:00–09:00 and 16:00–19:00. Public holidays that fall on a weekday count as weekdays.

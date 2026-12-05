@@ -176,4 +176,17 @@ const runtime = d3.rollups(hourly.filter((r) => inPeriod(r) && inBand(band)(r) &
   ${resize((width) => runtimeChart(runtime, line.directions, {width}))}
 </div>
 
+## ${t.stopsOfLine}
+
+```js
+display(html`<div class="grid grid-cols-2">${Object.entries(line.stops).filter(([d]) => line.directions[d]).map(([d, seq]) => html`<div class="card">
+  <h3>${t.towards(line.directions[d])}</h3>
+  <ol class="small">${seq.map((uic) => {
+    const s = stopsById[uic];
+    const served = s?.lines.some((l) => l.line === line.line && l.directions.includes(d));
+    return html`<li>${served ? html`<a href=${`../stops/${uic}/${encodeURIComponent(line.line)}${query({period, th, dir: d}, DEFAULTS)}`}>${s.name}</a>` : s?.name ?? uic}</li>`;
+  })}</ol>
+</div>`)}</div>`);
+```
+
 <p class="muted small">${t.dataAsOf(meta)}</p>
