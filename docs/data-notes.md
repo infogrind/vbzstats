@@ -203,6 +203,18 @@ We should state this on the methodology page.
 - **Stop key:** match on `left(BPUIC, 7) = stops.didok` (stop level), **not** on `SLOID` (platform level).
   Between about 1,300 (Tue 2026-12-01) and 5,900 (Sun 2026-11-29) events per day ran from a different platform than planned.
   Because loop routes visit a stop twice, match by (trip, stop, occurrence number within the trip), not by (trip, stop) alone.
+- **The GTFS stops format changed during timetable year 2026** (found in Phase 1). Versions up to at least 2026-05 use
+  `stop_id = 8591382:0:10001` (UIC:0:platform), keep the SLOID in `original_stop_id`, and have no `didok` column.
+  Later versions use the SLOID as `stop_id` and add `didok`. The pipeline derives the 7-digit UIC from whichever is
+  present; from a SLOID it is 8500000 + its number (`ch:1:sloid:3059` → 8503059).
+- **Trip ids do not always match the GTFS version that was current on the day** (found in Phase 1). On 2026-03-28,
+  every trip of trams 3, 17, 50 and 51 had ids that no version published from 18 March to 1 April knew.
+  The version of 8 April knew them all (trip match 89.8% → 99.8%). This looks like a short-notice timetable change that reached GTFS late.
+  ➜ The pipeline therefore tries the versions published from 7 days before to 14 days after the day, and keeps the one that knows the most of the day's
+  scheduled Ist trips. The match rate is logged. The daily job rebuilds the schedule of the day 15 days back, once
+  later versions exist.
+- Planned times from GTFS and from Ist-Daten agree for matched events, except for a few hundred per day that differ by one
+  or a few minutes (late timetable edits). They also agree on the DST nights, which confirms that GTFS times count from "noon minus 12 h".
 - `stop_times.pickup_type = 1` (no boarding) on 40 VBZ events: at terminus arrivals. Not relevant.
 - GTFS `frequencies.txt` has no VBZ rows. Every trip is listed explicitly, so scheduled headways for EWT can be computed straight from `stop_times`.
 
