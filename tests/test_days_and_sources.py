@@ -11,6 +11,7 @@ from pipeline.sources import (
     NotPublishedYet,
     archive_gtfs_versions,
     candidate_versions,
+    find_member,
     portal_gtfs_versions,
     portal_ist_links,
 )
@@ -87,3 +88,10 @@ def test_candidate_versions_fall_back_to_oldest():
     assert candidate_versions(D(2026, 2, 1), _v(18, 21))[0].published == D(2026, 3, 18)
     with pytest.raises(NotPublishedYet):
         candidate_versions(D(2026, 2, 1), [])
+
+
+def test_find_member_ignores_case():
+    names = ["2026-10-11_IstDaten.csv", "2026-10-12_istdaten.csv"]
+    assert find_member(names, "2026-10-12_IstDaten.csv") == "2026-10-12_istdaten.csv"
+    assert find_member(names, "2026-10-11_IstDaten.csv") == "2026-10-11_IstDaten.csv"
+    assert find_member(names, "2026-10-13_IstDaten.csv") is None

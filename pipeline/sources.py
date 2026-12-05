@@ -39,6 +39,11 @@ def _portal_ist_links() -> dict[dt.date, str]:
     return portal_ist_links(get_text(config.IST_PORTAL_PAGE))
 
 
+def find_member(names: list[str], wanted: str) -> str | None:
+    """Archive member names are not consistently cased (2026-10-12_istdaten.csv next to 2026-10-13_IstDaten.csv)."""
+    return next((n for n in names if n.lower() == wanted.lower()), None)
+
+
 def fetch_ist(day: dt.date, dest: Path) -> tuple[Path, str]:
     """Download the national Ist-Daten CSV for one operating day. Returns (path, source url).
 
@@ -58,7 +63,8 @@ def fetch_ist(day: dt.date, dest: Path) -> tuple[Path, str]:
     except Exception as e:  # noqa: BLE001 - a missing monthly ZIP shows up as an HTTP error
         raise NotPublishedYet(f"{day}: not on the portal and archive {url} not readable ({e})") from e
     with zipfile.ZipFile(raw) as z:
-        if member not in z.namelist():
+        member = find_member(z.namelist(), member)
+        if member is None:
             raise NotPublishedYet(f"{day}: not on the portal and not in {url}")
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_suffix(dest.suffix + ".part")
