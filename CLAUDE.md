@@ -7,6 +7,7 @@ It is a tool for transparency and accountability, written for laypeople. The sit
 - Readers are laypeople. Every number gets a one-line plain-language explanation ("1 in 8 trams was more than 2 minutes late").
 - Be honest about the data. Always report coverage: how much of the scheduled service we could actually measure.
 - Hold VBZ to its own yardstick first (official punctuality definition), and offer stricter views as an option.
+- Scope: the VBZ **city network** only (all tram lines + buses 31–99). See `docs/data-notes.md` §9 for this and the other Phase 0 decisions.
 - Every view has a shareable URL.
 - Bilingual later (DE first, EN second); keep all UI strings in one place from the start.
 
