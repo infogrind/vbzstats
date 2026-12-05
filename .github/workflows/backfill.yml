@@ -1,0 +1,67 @@
+# Process a range of operating days, one job per month (run by hand).
+# Days that are already published are skipped, so this is safe to re-run after a failure.
+name: Backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "First operating day YYYY-MM-DD"
+        required: true
+      end:
+        description: "Last operating day YYYY-MM-DD (default: yesterday, Zurich time)"
+        required: false
+      redo:
+        description: "Reprocess days that already exist"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  months:
+    runs-on: ubuntu-latest
+    outputs:
+      ranges: ${{ steps.split.outputs.ranges }}
+    steps:
+      - id: split
+        shell: python
+        env:
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+        run: |
+          import datetime as dt, json, os
+          from zoneinfo import ZoneInfo
+          start = dt.date.fromisoformat(os.environ["START"])
+          end = (dt.date.fromisoformat(os.environ["END"]) if os.environ["END"]
+                 else dt.datetime.now(ZoneInfo("Europe/Zurich")).date() - dt.timedelta(days=1))
+          ranges, d = [], start
+          while d <= end:
+              nxt = (d.replace(day=1) + dt.timedelta(days=32)).replace(day=1)
+              ranges.append({"month": f"{d:%Y-%m}", "start": str(d), "end": str(min(end, nxt - dt.timedelta(days=1)))})
+              d = nxt
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"ranges={json.dumps(ranges)}\n")
+          print(ranges)
+
+  month:
+    needs: months
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        range: ${{ fromJSON(needs.months.outputs.ranges) }}
+    name: ${{ matrix.range.month }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: >
+          uv run python -m pipeline backfill --upload --prune
+          --start ${{ matrix.range.start }} --end ${{ matrix.range.end }}
+          ${{ inputs.redo && ' ' || '--skip-existing' }}
