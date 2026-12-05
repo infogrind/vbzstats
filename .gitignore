@@ -11,3 +11,6 @@ data/
 *.zip
 *.duckdb
 *.duckdb.wal
+
+# ...except the small handcrafted test fixtures
+!tests/fixtures/**

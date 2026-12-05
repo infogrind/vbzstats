@@ -1,0 +1,13 @@
+BETRIEBSTAG;FAHRT_BEZEICHNER;BETREIBER_ID;BETREIBER_ABK;BETREIBER_NAME;PRODUKT_ID;LINIEN_ID;LINIEN_TEXT;UMLAUF_ID;VERKEHRSMITTEL_TEXT;ZUSATZFAHRT_TF;FAELLT_AUS_TF;BPUIC;HALTESTELLEN_NAME;ANKUNFTSZEIT;AN_PROGNOSE;AN_PROGNOSE_STATUS;ABFAHRTSZEIT;AB_PROGNOSE;AB_PROGNOSE_STATUS;DURCHFAHRT_TF;SLOID
+01.12.2026;80:07____:3280:000;80:07____;DB;DB Regio AG Bayern;Zug;3280;RERE7;;RE;false;false;8002140;Augsburg Hbf;;;;01.12.2026 06:32;01.12.2026 06:38:00;PROGNOSE;false;
+01.12.2026;ch:1:sjyid:100648:plan:tram4;85:3849;VBZ    Fpl;Verkehrsbetriebe Zürich INFO+;Tram;85:3849:004;4;1;T;false;false;859106701;Zürich, Bahnhofstrasse/HB;;;;01.12.2026 06:33;01.12.2026 06:33:32;REAL;false;ch:1:sloid:91067::1
+01.12.2026;ch:1:sjyid:100648:plan:tram4;85:3849;VBZ    Fpl;Verkehrsbetriebe Zürich INFO+;Tram;85:3849:004;4;1;T;false;false;858807802;Zürich, Central;01.12.2026 06:36;01.12.2026 06:35:42;REAL;01.12.2026 06:36;01.12.2026 06:36:23;REAL;false;ch:1:sloid:88078::2
+01.12.2026;ch:1:sjyid:100648:plan:tram4;85:3849;VBZ    Fpl;Verkehrsbetriebe Zürich INFO+;Tram;85:3849:004;4;1;T;false;false;8591327;Zürich, Rudolf-Brun-Brücke;01.12.2026 06:37;01.12.2026 06:39:05;PROGNOSE;;;;false;ch:1:sloid:91327::0
+01.12.2026;ch:1:sjyid:100648:plan:loop33;85:849;VBZ;Verkehrsbetriebe Zürich;Bus;85:849:033;33;7;B;false;false;859100101;Zürich, A;;;;01.12.2026 23:50;01.12.2026 23:50:10;REAL;false;ch:1:sloid:91001::1
+01.12.2026;ch:1:sjyid:100648:plan:loop33;85:849;VBZ;Verkehrsbetriebe Zürich;Bus;85:849:033;33;7;B;false;false;859100201;Zürich, B;01.12.2026 23:58;01.12.2026 23:59:00;REAL;02.12.2026 00:01;02.12.2026 00:02:30;REAL;false;ch:1:sloid:91002::1
+01.12.2026;ch:1:sjyid:100648:plan:loop33;85:849;VBZ;Verkehrsbetriebe Zürich;Bus;85:849:033;33;7;B;false;false;859100102;Zürich, A;02.12.2026 00:10;02.12.2026 00:11:00;REAL;;;;false;ch:1:sloid:91001::2
+01.12.2026;ch:1:sjyid:100648:plan:cancel31;85:849;VBZ;Verkehrsbetriebe Zürich;Bus;85:849:031;31;8;B;false;true;859100301;Zürich, C;;;;01.12.2026 12:00;01.12.2026 12:00:00;PROGNOSE;false;ch:1:sloid:91003::1
+01.12.2026;ch:1:sjyid:100648:plan:cancel31;85:849;VBZ;Verkehrsbetriebe Zürich;Bus;85:849:031;31;8;B;false;true;859100401;Zürich, D;01.12.2026 12:05;;PROGNOSE;;;;false;ch:1:sloid:91004::1
+01.12.2026;ch:1:sjyid:100648:itcs-dispo:extra;85:849;VBZ;Verkehrsbetriebe Zürich;Bus;85:849:E;E;;B;true;false;859100501;Zürich, E;;;;01.12.2026 15:00;01.12.2026 15:01:00;REAL;false;ch:1:sloid:91005::1
+01.12.2026;ch:1:sjyid:100648:itcs-dispo:extra;85:849;VBZ;Verkehrsbetriebe Zürich;Bus;85:849:E;E;;B;true;false;859100601;Zürich, F;01.12.2026 15:10;;UNBEKANNT;;;;false;ch:1:sloid:91006::1
+01.12.2026;85:46:1801:000;85:46;FB;Forchbahn;Tram;85:46:018;18;;T;false;false;8503059;Zürich Stadelhofen;;;;01.12.2026 07:00;01.12.2026 07:01:00;REAL;false;
