@@ -1,0 +1,179 @@
+---
+title: Line
+---
+
+```js
+import {t} from "../components/strings.js";
+import {pct, seconds, signedSeconds} from "../components/format.js";
+import {rowsOf, sum, figures, inBand, seriesBy, weekStart, weekdayIndex} from "../components/metrics.js";
+import {param, dateParam, syncUrl, query, periodRange, spanDays, DEFAULTS} from "../components/state.js";
+import {distributionBar, trendChart, cancellationBars, heatmap, runtimeChart, lineMap} from "../components/charts.js";
+```
+
+```js
+const meta = await FileAttachment("../data/meta.json").json();
+const lines = await FileAttachment("../data/lines.json").json();
+const stopsById = await FileAttachment("../data/stops.json").json();
+const hourly = rowsOf(await FileAttachment(`../data/lines/${observable.params.line}.parquet`).parquet());
+const sectionRows = rowsOf(await FileAttachment(`../data/sections/${observable.params.line}.parquet`).parquet());
+const line = lines.find((l) => l.line === observable.params.line);
+const M = meta.metrics;
+// line_hour rows carry an hour; give them the band the site filters on
+const bandOf = (h) => (h < 5 || h >= 24 ? "night" : h >= 6 && h < 9 ? "peak_am" : h >= 16 && h < 19 ? "peak_pm" : "offpeak");
+for (const r of hourly) r.band = bandOf(r.hour);
+document.title = `${t.lineTitle(line)} – VBZ reliability`;
+```
+
+```js
+// back to the ranking with the same period, time band and standard
+display(html`<p><a href=${`../${query({...Object.fromEntries(new URLSearchParams(location.search)), dir: null}, {})}`}>${t.allLines}</a></p>`);
+```
+
+# <span class="badge big ${line.mode}">${line.line}</span> ${t.lineTitle(line)}
+
+<p class="lead">${Object.values(line.directions).join(" ↔ ")}</p>
+
+```js
+if (!line.has_data) display(html`<div class="card coverage-note"><p>${t.noDataLine}</p></div>`);
+if (line.mode === "night") display(html`<div class="card coverage-note"><p>${t.nightNote}</p></div>`);
+```
+
+```js
+const dirKeys = ["both", ...Object.keys(line.directions)];
+const periodInput = Inputs.radio(Object.keys(t.periods), {label: t.period, format: (k) => t.periods[k], value: param("period", Object.keys(t.periods), DEFAULTS.period)});
+const bandInput = Inputs.radio(Object.keys(t.bands), {label: t.band, format: (k) => t.bands[k], value: param("band", Object.keys(t.bands), DEFAULTS.band)});
+const thInput = Inputs.radio(Object.keys(t.thresholds), {label: t.threshold, format: (k) => t.thresholds[k], value: param("th", Object.keys(t.thresholds), DEFAULTS.th)});
+const dirInput = Inputs.radio(dirKeys, {label: t.direction, format: (k) => (k === "both" ? t.bothDirections : t.towards(line.directions[k])), value: param("dir", dirKeys, DEFAULTS.dir)});
+display(html`<div class="controls">${periodInput}${bandInput}${thInput}${dirInput}</div>`);
+const period = Generators.input(periodInput);
+const band = Generators.input(bandInput);
+const th = Generators.input(thInput);
+const dir = Generators.input(dirInput);
+```
+
+```js
+const custom = period === "custom"
+  ? view(Inputs.form({
+      from: Inputs.text({label: t.from, type: "date", min: meta.first_day, max: meta.last_day, value: dateParam("from", periodRange("30d", meta)[0], meta.first_day, meta.last_day)}),
+      to: Inputs.text({label: t.to, type: "date", min: meta.first_day, max: meta.last_day, value: dateParam("to", meta.last_day, meta.first_day, meta.last_day)})
+    }, {template: (o) => html`<div class="controls">${Object.values(o)}</div>`}))
+  : null;
+```
+
+```js
+const [from, to] = periodRange(period, meta, custom?.from || null, custom?.to || null);
+const preset = {...M.presets[th], name: th};
+const state = {period, from: period === "custom" ? from : null, to: period === "custom" ? to : null, band, th, dir};
+syncUrl(state, DEFAULTS);
+const inDir = (r) => dir === "both" || String(r.direction_id) === dir;
+const inPeriod = (r) => r.day >= from && r.day <= to;
+const rows = hourly.filter((r) => inPeriod(r) && inDir(r) && inBand(band)(r));
+const f = figures(sum(rows, M.buckets), M, preset);
+const weekly = spanDays(from, to) > 45;
+```
+
+<div class="verdict">${f.measured ? `${t.periodLabel(period, from, to)}, ${pct(f.onTime)} of this line's departures were on time.` : t.noMeasurements}</div>
+
+<div class="grid grid-cols-4 tiles">
+  <div class="card tile"><h3>${t.onTime}</h3><div class="big">${pct(f.onTime)}</div><p>${t.onTimeExplain(f, preset)}</p></div>
+  <div class="card tile"><h3>${t.veryLate}</h3><div class="big">${pct(f.veryLate, 1)}</div><p>${t.veryLateExplain(f)}</p></div>
+  <div class="card tile"><h3>${t.cancelled}</h3><div class="big">${pct(f.cancelled, 1)}</div><p>${t.cancelledExplain(f)}</p></div>
+  <div class="card tile"><h3>${t.extraWait}</h3><div class="big">${seconds(f.ewt)}</div><p>${t.ewtExplain(f)}</p></div>
+</div>
+
+<div class="card">
+  <h2>${t.distribution}</h2>
+  <p class="muted small">${t.distributionNote}</p>
+  ${f.measured ? distributionBar(f, preset) : html`<p class="muted">${t.noMeasurements}</p>`}
+</div>
+
+<div class="card coverage-note">
+  <h2>${t.coverageTitle}</h2>
+  <p>${t.coverage(f)} <a href="../methodology#coverage">More about the data</a>.</p>
+</div>
+
+## ${t.mapTitle}
+
+<p class="muted small">${t.mapNote} Detours that only a few trips took in the period are not drawn.</p>
+
+```js
+// sections: sum over the period, band and direction; mean delay added per measured trip
+const MIN_TRIPS = 20;
+const ROUTE_SHARE = 0.2; // a section is on the map if at least 20% as many trips ran on it as on the busiest one
+const secRows = sectionRows.filter((r) => inPeriod(r) && inDir(r) && inBand(band)(r));
+const mapsByDir = d3.groups(secRows, (r) => r.direction_id).sort(([a], [b]) => a - b).map(([d, rs]) => {
+  const sections = d3.rollups(rs, (v) => ({n: d3.sum(v, (r) => r.n), added: d3.sum(v, (r) => r.added_sum_s)}), (r) => `${r.from_uic}-${r.to_uic}`)
+    .map(([k, v]) => {
+      const [a, b] = k.split("-");
+      const s1 = stopsById[a], s2 = stopsById[b];
+      return s1 && s2 && v.n >= MIN_TRIPS
+        ? {fromId: a, toId: b, from: s1.name, to: s2.name, lon1: s1.lon, lat1: s1.lat, lon2: s2.lon, lat2: s2.lat, n: v.n, added: v.added / v.n}
+        : null;
+    })
+    .filter(Boolean);
+  // the regular route only: diversions in the period leave sections run by few trips
+  const busiest = d3.max(sections, (s) => s.n) ?? 0;
+  const regular = sections.filter((s) => s.n >= ROUTE_SHARE * busiest);
+  const ids = new Set(regular.flatMap((s) => [s.fromId, s.toId]));
+  const terminus = line.directions[d];
+  const stops = [...ids].map((id) => stopsById[id]).filter(Boolean).map((s) => ({...s, terminal: s.name === terminus}));
+  return {dir: d, name: terminus, sections: regular, stops};
+});
+const extent = d3.quantile(mapsByDir.flatMap((m) => m.sections.map((s) => Math.abs(s.added))), 0.95) ?? 30;
+```
+
+```js
+display(html`<div class="grid grid-cols-2">${mapsByDir.map((m) => html`<div class="card">
+  <h3>${t.towards(m.name)}</h3>
+  ${m.sections.length ? lineMap(m.sections, m.stops, {width: Math.min(width, 640), extent}) : html`<p class="muted">${t.noMeasurements}</p>`}
+  <h4>${t.topSections}</h4>
+  <ol class="small">${m.sections.filter((s) => s.added > 0).sort((a, b) => b.added - a.added).slice(0, 5)
+    .map((s) => html`<li>${t.sectionLine(s.from, s.to, signedSeconds(s.added))}</li>`)}</ol>
+</div>`)}</div>`);
+```
+
+## ${t.heatmapTitle}
+
+<p class="muted small">${t.heatmapNote} This chart ignores the time-of-day filter.</p>
+
+```js
+const heatRows = hourly.filter((r) => inPeriod(r) && inDir(r));
+const cells = seriesBy(heatRows, (r) => `${weekdayIndex(r.day)}|${String(r.hour).padStart(2, "0")}`, M, preset)
+  .map(([k, g]) => ({weekday: +k.split("|")[0], hour: +k.split("|")[1], value: g.measured >= 30 ? g.onTime : null, measured: g.measured}))
+  .filter((d) => d.measured > 0);
+```
+
+<div class="card">${cells.some((d) => d.value != null) ? resize((width) => heatmap(cells, {width})) : html`<p class="muted">${t.noMeasurements}</p>`}</div>
+
+## ${t.trend}
+
+```js
+const points = seriesBy(rows, (r) => (weekly ? weekStart(r.day) : r.day), M, preset)
+  .filter(([, g]) => g.measured > 0)
+  .map(([k, g]) => ({date: new Date(k), label: weekly ? `Week of ${k}` : k, value: g.onTime, measured: g.measured}));
+const weeks = seriesBy(rows, (r) => weekStart(r.day), M, preset)
+  .filter(([, g]) => g.cancelled != null)
+  .map(([k, g]) => ({date: new Date(k), label: k, value: g.cancelled}));
+const runtime = d3.rollups(hourly.filter((r) => inPeriod(r) && inBand(band)(r) && r.runtime_n > 0), (v) => d3.sum(v, (r) => r.runtime_sum_s) / d3.sum(v, (r) => r.runtime_n) / 60, (r) => weekStart(r.day), (r) => r.direction_id)
+  .flatMap(([week, ds]) => ds.filter(([d]) => line.directions[d]).map(([d, minutes]) => ({date: new Date(week), label: `Week of ${week}`, name: t.towards(line.directions[d]), minutes})))
+  .sort((a, b) => a.date - b.date);
+```
+
+<div class="card">
+  <h3>${t.cityTrend}</h3>
+  <p class="muted small">${weekly ? "One point per week." : t.dailyNote}</p>
+  ${points.length ? resize((width) => trendChart(points, {width, weekly})) : html`<p class="muted">${t.noMeasurements}</p>`}
+</div>
+
+<div class="card">
+  <h3>${t.cancellationsTitle}</h3>
+  ${resize((width) => cancellationBars(weeks, {width}))}
+</div>
+
+<div class="card">
+  <h3>${t.runtimeTitle}</h3>
+  <p class="muted small">${t.runtimeNote}</p>
+  ${resize((width) => runtimeChart(runtime, line.directions, {width}))}
+</div>
+
+<p class="muted small">${t.dataAsOf(meta)}</p>

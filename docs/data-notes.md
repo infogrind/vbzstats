@@ -311,6 +311,11 @@ That makes about 75–80 M VBZ rows a year, so a few hundred MB as typed Parquet
   - Those trips would show up as "no data". So the part of both clock-change nights after 02:00 (hour ≥ 26 of the
     operating day) is left out entirely, along with any trip that touches it: about 220 trips and 4,800 events a night.
   - This extends decision §9.2 (the repeated hour only). It still affects only the night network, two nights a year.
+- **Night buses are measured only until about 02:30.** On an ordinary Saturday night (2025-12-06), stop events of the
+  night lines were measured 95% of the time from 00:00 to 02:00 and 65% from 02:00 to 03:00. From 03:00 to 04:00 they
+  are in the file but carry only forecasts (0% measured), and after 04:00 89% are missing. Night-line punctuality
+  therefore describes the first half of the night, and night-line coverage is about 40%. The site says so on every
+  night line page and on the methodology page.
 - **Archive file names are not consistently cased.** For example, `2026-10-12_istdaten.csv` sits next to `…_IstDaten.csv`.
   The archive lookup ignores case.
 - **Example day, 2026-12-01 (Tue), city network:**
