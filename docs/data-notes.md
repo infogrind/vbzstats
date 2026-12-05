@@ -263,12 +263,16 @@ That makes about 75–80 M VBZ rows a year, so a few hundred MB as typed Parquet
 ## 9. Decisions (project owner, 2026-12-05)
 
 1. **Scope: city network only.**
-   - Included: **all VBZ tram lines** (`85:3849`: 2–15, 17, 50, 51) and **VBZ buses numbered 31–99** (`85:849`).
+   - Included: **all VBZ tram lines** (`85:3849`: 2–15, 17, 50, 51), **VBZ buses numbered 31–99** (`85:849`), and **VBZ night lines with at least half of their stops in Zürich**.
      Trams 2, 10 and 12 and buses 61, 66, 89 and 99 leave the city for a few stops. We count the **whole line**, including those stops, because a line is what riders experience.
    - Excluded: three-digit regional buses (161–919). These run mostly or entirely outside the city (0–56% of their stops in Zürich).
      The pipeline still keeps their rows, since filtering by operator is cheap, so the scope can be widened later without reprocessing.
    - `E` (special service) is kept in the raw data but not ranked as a line.
-   - Night lines (`N…`): not yet decided, see open question below.
+   - Two-digit buses that leave the city for a few stops are fine (confirmed by the project owner).
+   - **Night lines** (`85:849`, Friday and Saturday nights). Share of a line's distinct stops in Zürich, identical on 2026-03-28 and 2026-10-24:
+     - Included (21), shown as a separate "night" group: N1, N2, N3, N5, N7, N8, N12, N33, N46, N75 (100%); N9 (97%); N15 (80%); N4 (79%); N6, N17 (78%);
+       N13 (71%); N18 (67–72%); N71 (68%); N10 (67%); N14 (65%); N74 (55%).
+     - Excluded (6): N91 (37%), N79 (33%), N16 (29%), N30, N34, N36 (0%).
    - The scope is an explicit, hand-maintained list of lines in config, not a rule derived from the data.
      It has to be checked at each timetable change (next: 2026-12-13, timetable year 2027).
 2. **DST fall-back hour:** leave out events whose planned or actual time falls in the repeated 02:00–02:59 hour, and say so on the methodology page.
@@ -276,9 +280,3 @@ That makes about 75–80 M VBZ rows a year, so a few hundred MB as typed Parquet
 3. **Partial cancellations:** report as a separate figure, *"partly not run or not recorded"*, kept out of the headline cancellation rate (definition in section 6).
 4. **Delay** = actual time − published planned minute. The headline punctuality is **VBZ's official definition** (arrival less than 2 min late, departure no more than 1 min early).
    A stricter definition may be added later as an option.
-
-## 10. Open questions
-
-- **Night lines in the city scope?** VBZ runs N1–N18, N30–N36, N46, N7x, N79 and N91 on Friday and Saturday nights.
-  Some stay entirely in the city (N1, N2, N3, N5, N7, N8, N12, N33, N46, N75). Others mostly serve the suburbs (N30, N34, N36: 0% in Zürich).
-  Proposal: include the night lines with at least half of their stops in Zürich, and show them in a separate "night" group.
