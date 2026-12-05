@@ -1,0 +1,5 @@
+route_id,agency_id,route_short_name,route_long_name,route_desc,route_type
+"R4","3849","4","","T","900"
+"R33","849","33","","B","700"
+"RN1","849","N1","","BN","700"
+"RS","11","S10","","S","109"

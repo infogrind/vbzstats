@@ -1,0 +1,9 @@
+stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code,original_stop_id
+"8591067:0:1","Zürich, Bahnhofstrasse/HB","47.37","8.54","","Parent8591067","","ch:1:sloid:91067::1"
+"8588078:0:2","Zürich, Central","47.377","8.544","","Parent8588078","","ch:1:sloid:88078::2"
+"8591327:0:0","Zürich, Rudolf-Brun-Brücke","47.376","8.542","","Parent8591327","","ch:1:sloid:91327::0"
+"8591001:0:1","Zürich, A","47.1","8.1","","Parent8591001","","ch:1:sloid:91001::1"
+"8591001:0:2","Zürich, A","47.1","8.1","","Parent8591001","","ch:1:sloid:91001::2"
+"8591002:0:1","Zürich, B","47.2","8.2","","Parent8591002","","ch:1:sloid:91002::1"
+"8503059:0:0","Zürich Stadelhofen","47.366","8.548","","Parent8503059","","ch:1:sloid:3059::0"
+"8503000:0:3","Zürich HB","47.378","8.540","","Parent8503000","3","8503000:0:3"

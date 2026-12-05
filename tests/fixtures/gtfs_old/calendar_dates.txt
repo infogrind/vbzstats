@@ -1,0 +1,3 @@
+service_id,date,exception_type
+"HOL","20261201","1"
+"WDX","20261201","2"

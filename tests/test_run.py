@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import datetime as dt
+import shutil
+from pathlib import Path
+
+import pytest
+from conftest import read_parquet
+
+from pipeline import gtfs, run, sources
+
+DEC1 = dt.date(2026, 12, 1)
+
+
+class FakeReleases:
+    """In-memory stand-in for pipeline.store.Releases."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.uploads: list[tuple[str, str]] = []
+
+    def assets(self, tag: str) -> set[str]:
+        d = self.root / tag
+        return {p.name for p in d.iterdir()} if d.is_dir() else set()
+
+    def ensure(self, tag: str, title: str, notes: str) -> None:
+        (self.root / tag).mkdir(parents=True, exist_ok=True)
+
+    def upload(self, tag: str, files: list[Path]) -> None:
+        for f in files:
+            shutil.copy(f, self.root / tag / f.name)
+            self.uploads.append((tag, f.name))
+
+    def download(self, tag: str, name: str, dest_dir: Path) -> Path:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        return Path(shutil.copy(self.root / tag / name, dest_dir / name))
+
+
+@pytest.fixture
+def env(fixtures, tmp_path, monkeypatch):
+    """Sources patched to the fixtures. Two GTFS versions: 'bad' knows no trip ids, 'good' is the fixture feed."""
+    good = sources.GtfsVersion(dt.date(2026, 12, 3), 2026, "good")
+    bad = sources.GtfsVersion(dt.date(2026, 11, 28), 2026, "bad")
+
+    def fetch_ist(day, dest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(fixtures / f"ist_{day}.csv", dest)
+        return dest, "fixture"
+
+    def build_subset(version, out_dir, work_dir=None):
+        src = fixtures / "gtfs_new"
+        if version.url == "bad":  # same feed, but every trip id changed
+            src = tmp_path / "gtfs_bad"
+            shutil.copytree(fixtures / "gtfs_new", src, dirs_exist_ok=True)
+            trips = src / "trips.txt"
+            trips.write_text(trips.read_text().replace(":plan:", ":plan:x"))
+        gtfs.build_subset_from_dir(src, out_dir)
+
+    monkeypatch.setattr(sources, "fetch_ist", fetch_ist)
+    monkeypatch.setattr(sources, "gtfs_candidates", lambda day: [bad, good])
+    monkeypatch.setattr(gtfs, "build_subset", build_subset)
+    return tmp_path / "data", FakeReleases(tmp_path / "releases")
+
+
+def test_run_day_writes_uploads_and_picks_best_gtfs(env):
+    root, releases = env
+    summary = run.run_day(DEC1, root=root, releases=releases)
+    assert summary["gtfs_version"] == "fp2026-20261203"
+    assert summary["trips_matched"] == "2/3"
+    assert summary["ist_rows"] == 10
+    assert releases.assets("data-2026-12") == {"ist-2026-12-01.parquet", "plan-2026-12-01.parquet"}
+    # both GTFS subsets were published so that later runs do not rebuild them
+    assert releases.assets("gtfs-vbz-2026-11") == {"gtfs-vbz-fp2026-20261128.zip"}
+    assert releases.assets("gtfs-vbz-2026-12") == {"gtfs-vbz-fp2026-20261203.zip"}
+    assert {r["gtfs_version"] for r in read_parquet(root / "plan/2026-12/plan-2026-12-01.parquet")} == {
+        "fp2026-20261203"
+    }
+    assert not any((root / "tmp").iterdir())  # the national CSV is deleted
+
+
+def test_skip_existing_uses_release_assets(env):
+    root, releases = env
+    run.run_day(DEC1, root=root, releases=releases)
+    n = len(releases.uploads)
+    assert run.run_day(DEC1, root=root, releases=releases, skip_existing=True) == {"day": "2026-12-01", "skipped": True}
+    assert len(releases.uploads) == n
+
+
+def test_plan_only_refresh_fetches_ist_from_release(env):
+    root, releases = env
+    run.run_day(DEC1, root=root, releases=releases)
+    shutil.rmtree(root)  # a fresh runner: nothing local
+    summary = run.run_day(DEC1, root=root, releases=releases, plan_only=True)
+    assert "ist_rows" not in summary
+    assert releases.uploads[-1] == ("data-2026-12", "plan-2026-12-01.parquet")
+    # the GTFS subsets came from the release, not from a rebuild
+    assert (root / "gtfs" / "gtfs-vbz-fp2026-20261203.zip").exists()
+
+
+def test_rerun_is_idempotent(env):
+    root, releases = env
+    run.run_day(DEC1, root=root, releases=None)
+    first = read_parquet(root / "ist/2026-12/ist-2026-12-01.parquet")
+    run.run_day(DEC1, root=root, releases=None)
+    assert read_parquet(root / "ist/2026-12/ist-2026-12-01.parquet") == first

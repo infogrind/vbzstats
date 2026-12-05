@@ -1,0 +1,87 @@
+"""Command line: python -m pipeline {run,backfill} ...
+
+    python -m pipeline run [--date YYYY-MM-DD] [--upload] [--skip-existing] [--plan-only]
+    python -m pipeline backfill --start YYYY-MM-DD [--end YYYY-MM-DD] [--upload] [--skip-existing] [--prune]
+
+Exit codes: 0 ok; 1 some day failed; 75 the day is not published yet (try again later).
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import logging
+import sys
+from pathlib import Path
+
+from pipeline import config
+from pipeline.days import date_range, yesterday
+from pipeline.run import Paths, run_day
+from pipeline.sources import NotPublishedYet
+from pipeline.store import Releases
+
+EX_TEMPFAIL = 75
+log = logging.getLogger("pipeline")
+
+
+def _common(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--upload", action="store_true", help="publish outputs as GitHub Release assets (needs gh)")
+    p.add_argument("--skip-existing", action="store_true", help="skip days whose outputs already exist")
+    p.add_argument("--data-dir", type=Path, default=config.DATA_DIR, help="local working directory (default: data)")
+    p.add_argument("--repo", help="owner/name for releases (default: $GITHUB_REPOSITORY or the current repo)")
+    p.add_argument(
+        "--plan-only",
+        action="store_true",
+        help="keep ist-DAY.parquet, only rebuild the schedule (e.g. once later GTFS versions exist)",
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m pipeline")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run", help="process one operating day")
+    r.add_argument("--date", type=dt.date.fromisoformat, help="operating day (default: yesterday, Zurich time)")
+    _common(r)
+    b = sub.add_parser("backfill", help="process a range of operating days, oldest first")
+    b.add_argument("--start", type=dt.date.fromisoformat, required=True)
+    b.add_argument("--end", type=dt.date.fromisoformat, help="last day, inclusive (default: yesterday)")
+    b.add_argument("--prune", action="store_true", help="delete local day outputs after upload (saves disk)")
+    _common(b)
+    a = ap.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    releases = Releases(a.repo) if a.upload else None
+
+    def run(day: dt.date) -> dict:
+        return run_day(day, root=a.data_dir, releases=releases, skip_existing=a.skip_existing, plan_only=a.plan_only)
+
+    if a.cmd == "run":
+        day = a.date or yesterday()
+        try:
+            print(json.dumps(run(day)))
+        except NotPublishedYet as e:
+            log.warning("not published yet: %s", e)
+            return EX_TEMPFAIL
+        return 0
+
+    days = date_range(a.start, a.end or yesterday())
+    failed: dict[str, str] = {}
+    for day in days:
+        try:
+            print(json.dumps(run(day)))
+        except Exception as e:  # noqa: BLE001 - keep going, report all failures at the end
+            log.exception("%s failed", day)
+            failed[str(day)] = f"{type(e).__name__}: {e}"
+        if a.prune and releases:
+            paths = Paths(a.data_dir)
+            paths.ist(day).unlink(missing_ok=True)
+            paths.plan(day).unlink(missing_ok=True)
+    log.info("backfill: %d days, %d failed", len(days), len(failed))
+    for d, err in failed.items():
+        log.error("  %s: %s", d, err)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
