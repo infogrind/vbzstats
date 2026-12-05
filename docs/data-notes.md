@@ -289,6 +289,63 @@ That makes about 75–80 M VBZ rows a year, so a few hundred MB as typed Parquet
      It has to be checked at each timetable change (next: 2026-12-13, timetable year 2027).
 2. **DST fall-back hour:** leave out events whose planned or actual time falls in the repeated 02:00–02:59 hour, and say so on the methodology page.
    This affects only the night network for one hour a year.
+   Extended in Phase 2 to the part of both clock-change nights after 02:00 (see §10).
 3. **Partial cancellations:** report as a separate figure, *"partly not run or not recorded"*, kept out of the headline cancellation rate (definition in section 6).
 4. **Delay** = actual time − published planned minute. The headline punctuality is **VBZ's official definition** (arrival less than 2 min late, departure no more than 1 min early).
    A stricter definition may be added later as an option.
+
+---
+
+## 10. Phase 2 findings and metric choices (2026-12-05)
+
+### Findings
+
+- **Trip linking by signature works.** After linking by trip id, the pipeline links the remaining trips by their
+  shared (stop, planned time) pairs: same operator and line, at least half of the Ist trip's events shared, each trip
+  the other's best match.
+  - 2026-02-21: 7,925 trips linked by id and 1,130 by signature. Every trip of trams 3, 17, 50 and 51 is now linked.
+  - On ordinary days, 0–100 more trips are linked this way (2026-10-24: 99).
+- **Clock-change nights.** GTFS counts elapsed time from "noon minus 12 h", but the night network runs by the wall clock.
+  After 02:00 on those nights, GTFS schedules trips that never appear in Ist-Daten (on 2026-03-28, every night line
+  from 04:00 to 05:50 CEST).
+  - Those trips would show up as "no data". So the part of both clock-change nights after 02:00 (hour ≥ 26 of the
+    operating day) is left out entirely, along with any trip that touches it: about 220 trips and 4,800 events a night.
+  - This extends decision §9.2 (the repeated hour only). It still affects only the night network, two nights a year.
+- **Archive file names are not consistently cased.** For example, `2026-10-12_istdaten.csv` sits next to `…_IstDaten.csv`.
+  The archive lookup ignores case.
+- **Example day, 2026-12-01 (Tue), city network:**
+  - Measured events: 193,012.
+  - On time (official): 74.0%. Strict: 39.0%.
+  - Late by 2–5 min: 21.8%. 5 min or more: 4.1%.
+  - Early departures: 0.1%.
+  - Trips cancelled: 3.6%. Partly not run or not recorded: 0.6%.
+  - Average excess wait at high-frequency stops: 32 s.
+  - Present in Ist-Daten: 98.2% of scheduled events. Measured: 98.8% of those that ran.
+  - The median measured delay is +64 s (§4), which is why "less than 1 minute late" is so much rarer.
+
+### Choices made in `pipeline/metrics.py` (confirmed by the project owner, 2026-12-05)
+
+The project owner asked that every one of these choices, and the clock-change rule above, be **explained clearly on the
+site's methodology page** in plain language.
+
+1. **Strict preset:** less than 1 min late and not early at all (0 ≤ delay < 60 s). Official: −60 ≤ delay < 120 s.
+   Thresholds sit on fixed histogram edges (−60, 0, 60, 120, 300 s), so both presets come from the same stored counts.
+2. **Last stop:** punctuality uses the arrival, and an early arrival there counts as on time (delay 0). It cannot
+   make anyone miss the vehicle.
+3. **Extra trips** (not in GTFS: dispatcher additions, diversion stops) count towards punctuality when measured.
+   They are not in the coverage denominator, which is the scheduled service.
+4. **Excess wait time:**
+   - It counts only in cells (stop × line × direction × hour) with at least 6 scheduled departures.
+   - Departures whose fate is unknown (no data, or not measured) are dropped from both the scheduled and the actual
+     series. That way gaps in the real-time data are not read as cancellations; flagged cancellations still widen the
+     actual headways.
+   - Headways over 60 min are ignored.
+5. **Time bands** (stored per day; weekday filtering is left to the site):
+   - night: before 05:00, or after midnight;
+   - peak_am: 06–09;
+   - peak_pm: 16–19;
+   - off-peak: everything else.
+6. **Delay added per section** uses the departure delay at both ends (the arrival delay at the last stop). It
+   therefore includes the dwell time at the next stop. The delay a trip already has when it leaves its first stop is
+   reported separately as "first-stop delay".
+

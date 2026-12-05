@@ -9,8 +9,9 @@ It is built from the open Ist-Daten (actual times) published on opentransportdat
 ## Status
 
 - Phase 0 (data exploration): done.
-- Phase 1 (pipeline): done; the 12-month backfill runs from GitHub Actions.
-- Phase 2 (metrics): next.
+- Phase 1 (pipeline): done; 12 months backfilled.
+- Phase 2 (metrics and aggregate tables): done.
+- Phase 3 (site): next.
 
 ## Pipeline
 
@@ -27,11 +28,21 @@ For each operating day `D` it writes:
 |---|---|
 | `ist-D.parquet` | Every VBZ stop event from Ist-Daten v2 (~220k rows, ~3 MB): typed, zone-aware times, stop order, DST flag. Schema in `pipeline/ist.py`. |
 | `plan-D.parquet` | Every scheduled VBZ stop event from GTFS static for that day (~240k rows, ~2 MB), from the GTFS version that best matches the day. Schema in `pipeline/gtfs.py`. |
+| `line_hour-D.parquet` | City network, per line × direction × hour: coverage, delay histogram, excess-wait sums, trip outcomes, scheduled running time (~1.8k rows). |
+| `stop_band-D.parquet` | The same event figures per line × direction × stop × time band (~7k rows). |
+| `sections-D.parquet` | Delay added between consecutive stops, per line × direction × band (~7k rows). |
+
+The three aggregate tables hold only additive counts and sums: sum the rows you need, then apply the formulas in
+`pipeline/metrics.py` (which also defines every metric). They are built from the day's events
+(`pipeline/events.py`: the schedule joined to Ist-Daten) in under a second, and only for the city-network scope in
+`pipeline/config.py`.
 
 Locally these go under `data/` (gitignored; override with `VBZSTATS_DATA`).
-With `--upload` they become assets of the GitHub Release `data-YYYY-MM`.
+With `--upload` they become assets of the GitHub Releases `data-YYYY-MM` (ist, plan) and `agg-YYYY-MM` (aggregates).
 The VBZ subset of each GTFS version is cached as `gtfs-vbz-fpYYYY-YYYYMMDD.zip` in the release `gtfs-vbz-YYYY-MM`.
-Runs are idempotent: re-running a day overwrites its files.
+Runs are idempotent: re-running a day overwrites its files. `--skip-existing` skips only the stages whose outputs
+exist, so a day with ist and plan but no aggregates gets just its aggregates. `--aggregate-only` rebuilds the
+aggregates from the published ist and plan files, for when a metric definition changes.
 
 Exit codes: `0` ok, `1` a day failed (backfill), `75` the day is not published yet.
 
@@ -40,8 +51,8 @@ Exit codes: `0` ok, `1` a day failed (backfill), `75` the day is not published y
 | Workflow | When | What |
 |---|---|---|
 | `ci.yml` | push, PR | ruff + pytest |
-| `daily.yml` | 06:17 and 09:17 UTC, or by hand | Processes yesterday, then rebuilds the schedule of the day 15 days back. The second run is a retry and skips if the first succeeded. |
-| `backfill.yml` | by hand (`start`, `end`) | One job per month, 4 in parallel, already-published days skipped. |
+| `daily.yml` | 06:17 and 09:17 UTC, or by hand | Processes yesterday, then rebuilds the schedule and aggregates of the day 15 days back. The second run is a retry and skips if the first succeeded. |
+| `backfill.yml` | by hand (`start`, `end`, `mode`) | One job per month, 4 in parallel. `mode`: `missing` (default) builds only what is not published, `aggregates` rebuilds all aggregates, `everything` reprocesses from the source. |
 
 Scheduled and manually triggered workflows only run from the default branch.
 

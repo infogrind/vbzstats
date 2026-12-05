@@ -1,5 +1,5 @@
 # Process a range of operating days, one job per month (run by hand).
-# Days that are already published are skipped, so this is safe to re-run after a failure.
+# By default only missing outputs are built, so this is safe to re-run after a failure.
 name: Backfill
 
 on:
@@ -11,10 +11,11 @@ on:
       end:
         description: "Last operating day YYYY-MM-DD (default: yesterday, Zurich time)"
         required: false
-      redo:
-        description: "Reprocess days that already exist"
-        type: boolean
-        default: false
+      mode:
+        description: "missing: only what is not published yet; aggregates: rebuild the aggregates of every day (after a metrics change); everything: reprocess from the source"
+        type: choice
+        options: [missing, aggregates, everything]
+        default: missing
 
 permissions:
   contents: write
@@ -75,4 +76,5 @@ jobs:
       - run: >
           uv run python -m pipeline backfill --upload --prune
           --start ${{ matrix.range.start }} --end ${{ matrix.range.end }}
-          ${{ inputs.redo && ' ' || '--skip-existing' }}
+          ${{ inputs.mode == 'missing' && '--skip-existing' || '' }}
+          ${{ inputs.mode == 'aggregates' && '--aggregate-only' || '' }}

@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from pipeline import config, gtfs, ist, sources
+from pipeline import aggregate, config, gtfs, ist, sources
 from pipeline.store import Releases
 
 log = logging.getLogger(__name__)
@@ -27,6 +27,9 @@ class Paths:
     def plan(self, day: dt.date) -> Path:
         return self.root / "plan" / f"{day:%Y-%m}" / f"plan-{day}.parquet"
 
+    def aggregates(self, day: dt.date) -> list[Path]:
+        return [self.root / "agg" / f"{day:%Y-%m}" / aggregate.output_name(t, day) for t in aggregate.TABLES]
+
     def csv(self, day: dt.date) -> Path:
         return self.root / "tmp" / f"{day}_istdaten.csv"
 
@@ -39,6 +42,10 @@ class Paths:
 
 def data_release(day: dt.date) -> str:
     return config.DATA_RELEASE.format(month=f"{day:%Y-%m}")
+
+
+def agg_release(day: dt.date) -> str:
+    return config.AGG_RELEASE.format(month=f"{day:%Y-%m}")
 
 
 def gtfs_release(version: sources.GtfsVersion) -> str:
@@ -86,13 +93,17 @@ def choose_gtfs(
     return best
 
 
-def _ensure_local_ist(day: dt.date, paths: Paths, releases: Releases | None) -> Path:
-    path = paths.ist(day)
+def _ensure_local(path: Path, tag: str, releases: Releases | None) -> Path:
     if not path.exists():
-        if releases is None or path.name not in releases.assets(data_release(day)):
-            raise FileNotFoundError(f"{path} not found locally or in release {data_release(day)}")
-        releases.download(data_release(day), path.name, path.parent)
+        if releases is None or path.name not in releases.assets(tag):
+            raise FileNotFoundError(f"{path} not found locally or in release {tag}")
+        releases.download(tag, path.name, path.parent)
     return path
+
+
+def _have(paths: list[Path], tag: str, releases: Releases | None) -> bool:
+    have = releases.assets(tag) if releases else {p.name for p in paths if p.exists()}
+    return all(p.name in have for p in paths)
 
 
 def run_day(
@@ -102,25 +113,53 @@ def run_day(
     releases: Releases | None,
     skip_existing: bool = False,
     plan_only: bool = False,
+    aggregate_only: bool = False,
 ) -> dict:
-    """Ist-Daten -> ist-DAY.parquet, GTFS -> plan-DAY.parquet, then optionally upload both.
+    """Ist-Daten -> ist-DAY.parquet, GTFS -> plan-DAY.parquet, both -> aggregate tables; optionally upload.
 
-    plan_only: keep the existing ist-DAY.parquet and only (re)build the schedule. Used to refresh a
-    recent day once later GTFS versions exist.
+    plan_only: keep the existing ist-DAY.parquet, rebuild the schedule and the aggregates. Used to refresh a
+        recent day once later GTFS versions exist.
+    aggregate_only: keep ist and plan, rebuild only the aggregates (e.g. after a change to the metrics).
+    skip_existing: skip the stages whose outputs already exist (in the releases if uploading).
     """
     paths = Paths(root)
-    tag = data_release(day)
-    outputs = [paths.ist(day), paths.plan(day)]
-    if skip_existing:
-        have = releases.assets(tag) if releases else {p.name for p in outputs if p.exists()}
-        if all(p.name in have for p in outputs):
+    tag, atag = data_release(day), agg_release(day)
+    data_out, agg_out = [paths.ist(day), paths.plan(day)], paths.aggregates(day)
+    if skip_existing and _have(agg_out, atag, releases):
+        if _have(data_out, tag, releases):
             log.info("%s: already done, skipping", day)
             return {"day": str(day), "skipped": True}
+    elif skip_existing and _have(data_out, tag, releases):
+        aggregate_only = True
 
     t0 = time.monotonic()
     summary: dict = {"day": str(day)}
+    if aggregate_only:
+        for path in data_out:
+            _ensure_local(path, tag, releases)
+    else:
+        _ist_and_plan(day, paths, releases, plan_only, summary)
+
+    files, stats = aggregate.write_day(paths.ist(day), paths.plan(day), day, agg_out[0].parent)
+    summary |= stats
+    if releases:
+        releases.ensure(
+            atag,
+            f"VBZ aggregates {day:%Y-%m}",
+            "Daily aggregate tables of the VBZ city network: line_hour, stop_band, sections. "
+            "Additive counts and sums; definitions in pipeline/metrics.py, schema in pipeline/aggregate.py.",
+        )
+        releases.upload(atag, files)
+
+    summary["seconds"] = round(time.monotonic() - t0, 1)
+    log.info("%s", summary)
+    return summary
+
+
+def _ist_and_plan(day: dt.date, paths: Paths, releases: Releases | None, plan_only: bool, summary: dict) -> None:
+    outputs = [paths.ist(day), paths.plan(day)]
     if plan_only:
-        _ensure_local_ist(day, paths, releases)
+        _ensure_local(paths.ist(day), data_release(day), releases)
         outputs = [paths.plan(day)]
     else:
         csv = paths.csv(day)
@@ -138,8 +177,8 @@ def run_day(
         "gtfs_version": version.name,
         "trips_matched": f"{matched}/{total}",
     }
-
     if releases:
+        tag = data_release(day)
         releases.ensure(
             tag,
             f"VBZ data {day:%Y-%m}",
@@ -148,7 +187,3 @@ def run_day(
             "Source: opentransportdata.swiss. Schema: see pipeline/ist.py and pipeline/gtfs.py.",
         )
         releases.upload(tag, outputs)
-
-    summary["seconds"] = round(time.monotonic() - t0, 1)
-    log.info("%s", summary)
-    return summary
