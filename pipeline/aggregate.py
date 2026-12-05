@@ -24,6 +24,10 @@ import duckdb
 from pipeline import events, metrics
 
 TABLES = ("line_hour", "stop_band", "sections")
+# Key columns of any aggregate table; every other column is an additive count or sum.
+KEYS = frozenset(
+    {"operating_day", "operator_id", "line", "direction_id", "hour", "stop_uic", "band", "from_uic", "to_uic"}
+)
 
 _D = metrics.BUCKETS
 EVENT_COUNTS = f"""

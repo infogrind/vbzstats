@@ -53,9 +53,20 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--end", type=dt.date.fromisoformat, help="last day, inclusive (default: yesterday)")
     b.add_argument("--prune", action="store_true", help="delete local day outputs after upload (saves disk)")
     _common(b)
+    s = sub.add_parser("site-data", help="build the site's data files from the published aggregates")
+    s.add_argument("--end", type=dt.date.fromisoformat, help="last day (default: yesterday, Zurich time)")
+    s.add_argument("--days", type=int, default=365, help="number of days (default: 365)")
+    s.add_argument("--out", type=Path, default=Path("site/src/data"))
+    s.add_argument("--data-dir", type=Path, default=config.DATA_DIR, help="download cache (default: data)")
     a = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if a.cmd == "site-data":
+        from pipeline import site_data
+
+        print(json.dumps(site_data.run(a.out, a.data_dir, a.end or yesterday(), a.days)))
+        return 0
+
     releases = Releases(a.repo) if a.upload else None
 
     def run(day: dt.date) -> dict:

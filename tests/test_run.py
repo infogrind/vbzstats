@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import shutil
 from pathlib import Path
 
 import pytest
 from conftest import read_parquet
 
-from pipeline import gtfs, run, sources
+from pipeline import gtfs, run, site_data, sources
 
 DEC1 = dt.date(2026, 12, 1)
 AGG_TABLES = ("line_hour", "stop_band", "sections")
@@ -121,3 +122,23 @@ def test_skip_existing_builds_only_missing_aggregates(env):
     assert "plan_events" not in summary  # ist and plan were taken from the release, not rebuilt
     assert {tag for tag, _ in releases.uploads[n:]} == {"agg-2026-12"}
     assert len(read_parquet(root / "agg/2026-12/line_hour-2026-12-01.parquet")) > 0
+
+
+def test_site_data_from_a_processed_day(env, tmp_path):
+    root, releases = env
+    run.run_day(DEC1, root=root, releases=None)
+    paths = run.Paths(root)
+    files = {t: [p] for t, p in zip(AGG_TABLES, paths.aggregates(DEC1), strict=True)}
+    out = tmp_path / "site"
+    summary = site_data.build([DEC1], files, [paths.plan(DEC1)], [], out)
+    assert summary["days"] == 1
+    meta = json.loads((out / "meta.json").read_text())
+    assert meta["last_day"] == "2026-12-01"
+    assert meta["metrics"]["presets"]["official"] == {"early_s": 60, "late_s": 120, "very_late_s": 300}
+    lines = {line["line"]: line for line in json.loads((out / "lines.json").read_text())}
+    assert lines["4"]["has_data"] and lines["4"]["mode"] == "tram"
+    assert not lines["N1"]["has_data"] and lines["N1"]["mode"] == "night"
+    assert (out / "lines" / "4.parquet").exists() and (out / "sections" / "4.parquet").exists()
+    home = read_parquet(out / "line_day.parquet")
+    assert {r["line"] for r in home} >= {"4"}
+    assert sum(r["ev_sched"] for r in home) == sum(r["ev_sched"] for r in read_parquet(paths.aggregates(DEC1)[0]))

@@ -31,12 +31,8 @@ def _build(tmp_path, d: Day) -> tuple[duckdb.DuckDBPyConnection, dict]:
 
 
 def _total(con, table: str, where: str = "true") -> dict:
-    cols = [c for c in con.table(f"agg_{table}").columns if c not in aggregate_keys(table)]
+    cols = [c for c in con.table(f"agg_{table}").columns if c not in aggregate.KEYS]
     return _sql(con, f"SELECT {', '.join(f'sum({c})::BIGINT AS {c}' for c in cols)} FROM agg_{table} WHERE {where}")[0]
-
-
-def aggregate_keys(table: str) -> set[str]:
-    return {"operating_day", "operator_id", "line", "direction_id", "hour", "stop_uic", "band", "from_uic", "to_uic"}
 
 
 # ---------------------------------------------------------------- pure formulas
