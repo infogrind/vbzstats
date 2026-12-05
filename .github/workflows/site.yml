@@ -1,0 +1,76 @@
+# Build the site from the published aggregates and deploy it to GitHub Pages.
+# Runs after each Daily run, on pushes to main that touch the site or its data, and by hand.
+# One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+name: Site
+
+on:
+  workflow_run:
+    workflows: [Daily]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+    paths: ["site/**", "pipeline/site_data.py", "pipeline/metrics.py", ".github/workflows/site.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # SHA-256 repository: actions/checkout cannot fetch it (see ci.yml)
+      - name: Check out (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='%H %s'
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      # the downloaded daily aggregates: only new days (and the last 16, which can be republished) are fetched
+      - uses: actions/cache@v4
+        with:
+          path: data
+          key: site-data-${{ github.run_id }}
+          restore-keys: site-data-
+      - name: Site data
+        run: uv run python -m pipeline site-data
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Build
+        working-directory: site
+        env:
+          OBSERVABLE_TELEMETRY_DISABLE: "true"
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

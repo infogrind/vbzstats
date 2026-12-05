@@ -11,7 +11,7 @@ It is built from the open Ist-Daten (actual times) published on opentransportdat
 - Phase 0 (data exploration): done.
 - Phase 1 (pipeline): done; 12 months backfilled.
 - Phase 2 (metrics and aggregate tables): done.
-- Phase 3 (site): next.
+- Phase 3 (site): home, line pages and methodology done; stop page next.
 
 ## Pipeline
 
@@ -46,12 +46,33 @@ aggregates from the published ist and plan files, for when a metric definition c
 
 Exit codes: `0` ok, `1` a day failed (backfill), `75` the day is not published yet.
 
+## Site
+
+An [Observable Framework](https://observablehq.com/framework/) site in `site/`, deployed to GitHub Pages.
+
+```sh
+uv run python -m pipeline site-data     # aggregates of the last 365 days -> site/src/data/ (not committed)
+cd site && npm ci && npm run dev        # preview at http://127.0.0.1:3000
+npm test                                # the browser formulas agree with pipeline/metrics.py
+npm run build                           # static site in site/dist
+```
+
+- `src/index.md`: home (verdict, figures, coverage, city trend, ranking of all lines).
+- `src/lines/[line].md`: one page per line (map of delay added, hour × weekday, trends, scheduled running time).
+- `src/methodology.md`: every definition and decision in plain language.
+- `src/components/`: `strings.js` (all UI text), `metrics.js` (the formulas of `pipeline/metrics.py`; constants come
+  from `data/meta.json`, which the pipeline writes), `state.js` (all controls live in the URL), `charts.js`.
+
+The site's data files are built from the published aggregates (`pipeline/site_data.py`). They hold additive counts;
+the page sums the rows of the selected period, time band and direction, then computes the figures.
+
 ### GitHub Actions
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | push, PR | ruff + pytest |
+| `ci.yml` | push, PR | ruff + pytest + the site's formula tests |
 | `daily.yml` | 06:17 and 09:17 UTC, or by hand | Processes yesterday, then rebuilds the schedule and aggregates of the day 15 days back. The second run is a retry and skips if the first succeeded. |
+| `site.yml` | after each Daily run, on pushes to `main` that touch the site, or by hand | Builds the site data and the site, deploys to GitHub Pages. |
 | `backfill.yml` | by hand (`start`, `end`, `mode`) | One job per month, 4 in parallel. `mode`: `missing` (default) builds only what is not published, `aggregates` rebuilds all aggregates, `everything` reprocesses from the source. |
 
 Scheduled and manually triggered workflows only run from the default branch.
