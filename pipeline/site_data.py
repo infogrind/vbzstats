@@ -6,11 +6,12 @@ Downloads the aggregate tables of the period (public release URLs, cached under 
 schedule files for stop names and coordinates, then writes:
 
     meta.json            period covered, missing days, metric constants (from pipeline/metrics.py)
-    lines.json           the lines in scope: mode, direction names, whether they ever had data
-    stops.json           stop UIC -> name, lat, lon
+    lines.json           the lines in scope: mode, direction names, usual stop sequences, whether they had data
+    stops.json           stop UIC -> name, lat, lon, the lines that serve it (with departures on 30+ days)
     line_day.parquet     per day x line x band (directions summed): everything the home page needs
     lines/<L>.parquet    per day x direction x hour for one line (heatmap, trends)
     sections/<L>.parquet per day x direction x band x section for one line (map of delay added)
+    departures/<stop>/<L>.parquet  every scheduled departure of one line at one stop (stop page)
 
 All value columns stay additive counts and sums; the site sums first and divides last, exactly as
 metrics.py describes.
@@ -32,11 +33,11 @@ from pipeline import aggregate, config, metrics
 from pipeline.days import date_range
 from pipeline.http import download
 from pipeline.run import Paths, agg_release, data_release
+from pipeline.store import ASSET_URL
 
 log = logging.getLogger(__name__)
 
 REPO = "infogrind/vbzstats"
-ASSET_URL = "https://github.com/{repo}/releases/download/{tag}/{name}"
 REFRESH_DAYS = 16  # recent days can be republished (schedule refresh 15 days back): always download again
 # line_day.parquet carries only what the home page uses (it is the largest file of the first load)
 HOME_COLUMNS = (
@@ -78,8 +79,10 @@ def fetch_aggregates(days: list[dt.date], root: Path, repo: str = REPO) -> tuple
 
 
 def fetch_plans(days: list[dt.date], root: Path, repo: str = REPO) -> list[Path]:
-    """Schedule files of the last day and of the 1st of every month: enough to name every stop and direction."""
-    wanted = sorted({d for d in days if d.day == 1} | {days[-1]})
+    """Schedule files of the 1st of every month and of the last 7 days: enough to name every stop and direction.
+
+    A full week, because night lines run only on Friday and Saturday nights."""
+    wanted = sorted({d for d in days if d.day == 1} | set(days[-7:]))
     paths = Paths(root)
     out = []
     for day in wanted:
@@ -115,6 +118,7 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
         shutil.rmtree(out)
     (out / "lines").mkdir(parents=True)
     (out / "sections").mkdir()
+    stop_lines = _departures(con, files.get("departures", []), out)
 
     value_cols = [c for c in con.table("line_hour").columns if c not in aggregate.KEYS and c in HOME_COLUMNS]
     sums = ", ".join(f"sum({c})::{'BIGINT' if c.endswith(('_sum', '_sum2', '_sum_s')) else 'INTEGER'} AS {c}"
@@ -141,6 +145,19 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
                SELECT line, direction_id, arg_max(terminus, n) FROM counted GROUP BY ALL"""
         ).fetchall()
     }
+    # each direction's usual stop sequence: the most common pattern of the newest schedule that has the line
+    sequences = {
+        (line, d): [int(u) for u in pattern.split(",")]
+        for line, d, pattern in con.sql(
+            """WITH trips AS (
+                   SELECT line, direction_id, operating_day, string_agg(stop_uic::VARCHAR, ',' ORDER BY stop_seq) AS p
+                   FROM plan GROUP BY line, direction_id, operating_day, trip_id),
+               newest AS (SELECT line, max(operating_day) AS day FROM trips GROUP BY line)
+               SELECT trips.line, direction_id, mode(p)
+               FROM trips JOIN newest ON trips.line = newest.line AND trips.operating_day = newest.day
+               GROUP BY ALL"""
+        ).fetchall()
+    }
     with_data = {r[0] for r in con.sql("SELECT DISTINCT line FROM line_hour WHERE ev_measured > 0").fetchall()}
     lines = []
     for op, line in sorted(config.CITY_SCOPE, key=lambda k: _line_sort_key(k[1])):
@@ -150,6 +167,7 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
                 "mode": _mode(op, line),
                 "has_data": line in with_data,
                 "directions": {str(d): directions[(line, d)] for d in (0, 1) if (line, d) in directions},
+                "stops": {str(d): seq for (ln, d), seq in sorted(sequences.items()) if ln == line},
             }
         )
         con.execute(
@@ -162,7 +180,7 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
         )
 
     stops = {
-        str(uic): {"name": name, "lat": round(lat, 5), "lon": round(lon, 5)}
+        str(uic): {"name": name, "lat": round(lat, 5), "lon": round(lon, 5), "lines": stop_lines.get(uic, [])}
         for uic, name, lat, lon in con.sql(
             """SELECT stop_uic, arg_max(stop_name, operating_day), avg(stop_lat), avg(stop_lon)
                FROM plan WHERE stop_lat IS NOT NULL GROUP BY stop_uic"""
@@ -189,6 +207,43 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
         (out / f"{name}.json").write_text(json.dumps(obj, ensure_ascii=False, indent=1))
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     return {"days": len(days), "missing": len(missing), "lines": len(lines), "stops": len(stops), "bytes": size}
+
+
+STOP_LINE_MIN_DAYS = 30  # a line "serves" a stop if it departed there on this many days of the period
+
+
+def _departures(con: duckdb.DuckDBPyConnection, files: list[Path], out: Path) -> dict[int, list[dict]]:
+    """Write departures/<stop>/<line>.parquet. Returns stop -> [{line, directions}] for the stops page."""
+    if not files:
+        return {}
+    con.execute(
+        f"""CREATE TABLE dep AS SELECT * FROM read_parquet([{", ".join(f"'{p}'" for p in files)}])
+            WHERE line IN (SELECT line FROM (VALUES {", ".join(f"('{ln}')" for _, ln in config.CITY_SCOPE)}) v(line))"""
+    )
+    con.execute(
+        f"""CREATE TABLE served AS
+            SELECT stop_uic, line,
+                   list(DISTINCT direction_id ORDER BY direction_id) FILTER (WHERE direction_id IS NOT NULL) AS dirs
+            FROM dep GROUP BY stop_uic, line HAVING count(DISTINCT operating_day) >= {STOP_LINE_MIN_DAYS}"""
+    )
+    con.execute("CREATE TABLE dep_served AS SELECT * FROM dep SEMI JOIN served USING (stop_uic, line)")
+    served = con.sql("SELECT stop_uic, line, dirs FROM served").fetchall()
+    tmp = out / "_departures"
+    con.execute(
+        f"""COPY (SELECT stop_uic, line, operating_day, direction_id::TINYINT AS direction_id, minute, outcome, bucket
+                  FROM dep_served ORDER BY stop_uic, line, direction_id, minute, operating_day)
+            TO '{tmp}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (stop_uic, line))"""
+    )
+    for f in tmp.glob("stop_uic=*/line=*/*.parquet"):
+        stop, line = f.parent.parent.name.split("=", 1)[1], f.parent.name.split("=", 1)[1]
+        dest = out / "departures" / stop / f"{line}.parquet"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        f.replace(dest)
+    shutil.rmtree(tmp)
+    by_stop: dict[int, list[dict]] = {}
+    for stop, line, dirs in sorted(served, key=lambda r: (r[0], _line_sort_key(r[1]))):
+        by_stop.setdefault(stop, []).append({"line": line, "directions": [str(d) for d in dirs]})
+    return by_stop
 
 
 def run(out: Path, root: Path, end: dt.date, n_days: int, repo: str = REPO) -> dict:
