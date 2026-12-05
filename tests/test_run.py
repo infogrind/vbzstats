@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 from conftest import read_parquet
 
-from pipeline import gtfs, run, site_data, sources
+from pipeline import aggregate, gtfs, run, site_data, sources
 
 DEC1 = dt.date(2026, 12, 1)
-AGG_TABLES = ("line_hour", "stop_band", "sections")
+AGG_TABLES = aggregate.TABLES
 
 
 class FakeReleases:

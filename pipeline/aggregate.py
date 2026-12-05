@@ -11,6 +11,11 @@ stop_band   operating_day, operator_id, line, direction_id, stop_uic, band
 sections    operating_day, operator_id, line, direction_id, from_uic, to_uic, band
             Delay added between consecutive scheduled stops.
 
+departures  operating_day, line, direction_id, stop_uic, minute: one row per scheduled departure (not additive):
+            its outcome ('measured', 'cancelled', 'unknown') and, if measured, its delay bucket. For the stop page
+            ("your tram at around 08:00 was on time on N of M days"). minute = scheduled wall-clock minute counted
+            from the start of the operating day (00:30 after midnight = 1470).
+
 direction_id is NULL for extra trips whose direction could not be inferred.
 """
 
@@ -22,11 +27,12 @@ from pathlib import Path
 import duckdb
 
 from pipeline import events, metrics
+from pipeline.config import TZ_NAME
 
-TABLES = ("line_hour", "stop_band", "sections")
+TABLES = ("line_hour", "stop_band", "sections", "departures")
 # Key columns of any aggregate table; every other column is an additive count or sum.
 KEYS = frozenset(
-    {"operating_day", "operator_id", "line", "direction_id", "hour", "stop_uic", "band", "from_uic", "to_uic"}
+    {"operating_day", "operator_id", "line", "direction_id", "hour", "stop_uic", "band", "from_uic", "to_uic", "minute"}
 )
 
 _D = metrics.BUCKETS
@@ -147,6 +153,17 @@ SECTIONS_SQL = """
 """
 
 
+DEPARTURES_SQL = f"""
+    SELECT DATE '{{day}}' AS operating_day, line, direction_id, stop_uic,
+           (hour * 60 + minute(timezone('{TZ_NAME}', sched_ref)))::SMALLINT AS minute,
+           CASE WHEN measured THEN 'measured' WHEN cancelled THEN 'cancelled' ELSE 'unknown' END AS outcome,
+           bucket::TINYINT AS bucket
+    FROM events
+    WHERE kind = 'planned' AND NOT is_last AND NOT excluded
+    ORDER BY stop_uic, line, direction_id, minute
+"""
+
+
 def build(con: duckdb.DuckDBPyConnection, day: dt.date) -> dict[str, str]:
     """SQL of each aggregate table, for a connection on which events.build() has run."""
     _headways(con)
@@ -154,6 +171,7 @@ def build(con: duckdb.DuckDBPyConnection, day: dt.date) -> dict[str, str]:
         "line_hour": _table_sql("operator_id, line, direction_id, hour", True, day),
         "stop_band": _table_sql("operator_id, line, direction_id, stop_uic, band", False, day),
         "sections": SECTIONS_SQL.format(day=day),
+        "departures": DEPARTURES_SQL.format(day=day),
     }
 
 

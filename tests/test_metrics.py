@@ -243,3 +243,28 @@ def test_out_of_scope_lines_are_ignored(tmp_path):
     d.trip("city", d.at("08:00"), [S1, S2], line="33", operator=BUS)
     con, _ = _build(tmp_path, d)
     assert {r["line"] for r in _sql(con, "SELECT DISTINCT line FROM agg_line_hour")} == {"33"}
+
+
+def test_departures_table(mixed):
+    """One row per scheduled departure (last stops have none): A..E, P at S1 and S2 = 12 rows."""
+    con, _ = mixed
+    rows = _sql(con, f"SELECT minute, outcome, bucket FROM agg_departures WHERE stop_uic = {S1} ORDER BY minute")
+    assert rows == [
+        {"minute": 8 * 60 + 0, "outcome": "measured", "bucket": 2},  # A +30
+        {"minute": 8 * 60 + 10, "outcome": "measured", "bucket": 0},  # B -90
+        {"minute": 8 * 60 + 20, "outcome": "cancelled", "bucket": None},
+        {"minute": 8 * 60 + 30, "outcome": "unknown", "bucket": None},  # D: no data
+        {"minute": 8 * 60 + 40, "outcome": "measured", "bucket": 2},  # E +10
+        {"minute": 8 * 60 + 50, "outcome": "measured", "bucket": 1},  # P -30
+    ]
+    assert _sql(con, f"SELECT count(*) AS n FROM agg_departures WHERE stop_uic = {S3}") == [{"n": 0}]
+    assert _sql(con, "SELECT outcome FROM agg_departures WHERE stop_uic = 8591002 AND minute = 8 * 60 + 52") == [
+        {"outcome": "unknown"}  # P at S2: only a forecast
+    ]
+
+
+def test_departures_after_midnight_count_past_1440(tmp_path):
+    d = Day(DEC1)
+    d.trip("late", d.at("00:30", day_offset=1), [S1, S2], line="N1", operator=BUS)
+    con, _ = _build(tmp_path, d)
+    assert _sql(con, "SELECT minute FROM agg_departures") == [{"minute": 24 * 60 + 30}]
