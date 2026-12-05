@@ -49,7 +49,7 @@ Use the departure time for punctuality at all stops except the last; use arrival
 - **Home:** a one-sentence verdict for the city in the selected period; a ranking of all lines (punctuality, cancellations, EWT) with sparklines; a coverage note.
 - **Line page:** a map of the line with sections coloured by delay added; an hour × weekday heatmap; trend over time; direction toggle.
 - **Stop page:** "Your tram X from this stop at around HH:MM: on time N% of days", per line and direction.
-- **Methodology:** definitions, thresholds, data gaps, known events (construction diversions, marked rather than hidden).
+- **Methodology:** definitions, thresholds, data gaps, known events (construction diversions, marked rather than hidden). It must explain, in plain language, every decision in `docs/data-notes.md` §9–10 (scope, clock-change nights, partial cancellations, strict preset, last-stop rule, extra trips, excess-wait rules, time bands, delay added).
 - **Controls (all reflected in the URL):** line/stop search, period (last 7 days / 30 days / 12 months / custom), time band (all / peak / off-peak / night), threshold (official / strict).
 - Charts must work on mobile first.
 

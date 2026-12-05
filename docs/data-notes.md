@@ -323,7 +323,10 @@ That makes about 75–80 M VBZ rows a year, so a few hundred MB as typed Parquet
   - Present in Ist-Daten: 98.2% of scheduled events. Measured: 98.8% of those that ran.
   - The median measured delay is +64 s (§4), which is why "less than 1 minute late" is so much rarer.
 
-### Choices made in `pipeline/metrics.py` (to be confirmed by the project owner)
+### Choices made in `pipeline/metrics.py` (confirmed by the project owner, 2026-12-05)
+
+The project owner asked that every one of these choices, and the clock-change rule above, be **explained clearly on the
+site's methodology page** in plain language.
 
 1. **Strict preset:** less than 1 min late and not early at all (0 ≤ delay < 60 s). Official: −60 ≤ delay < 120 s.
    Thresholds sit on fixed histogram edges (−60, 0, 60, 120, 300 s), so both presets come from the same stored counts.
