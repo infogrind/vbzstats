@@ -1,0 +1,249 @@
+"""Metric tests on handcrafted days with answers worked out by hand (see each scenario's comments)."""
+
+from __future__ import annotations
+
+import datetime as dt
+
+import duckdb
+import pytest
+from daybuilder import BUS, MISSING, Day
+
+from pipeline import aggregate, events, metrics
+from pipeline.days import is_clock_change_night, spring_forward_date
+
+DEC1 = dt.date(2026, 12, 1)
+S1, S2, S3 = 8591001, 8591002, 8591003
+
+
+def _sql(con: duckdb.DuckDBPyConnection, sql: str) -> list[dict]:
+    rel = con.sql(sql)
+    return [dict(zip(rel.columns, r, strict=True)) for r in rel.fetchall()]
+
+
+def _build(tmp_path, d: Day) -> tuple[duckdb.DuckDBPyConnection, dict]:
+    ist, plan = d.write(tmp_path)
+    con = events.connect()
+    stats = events.build(con, ist, plan, d.day)
+    tables = aggregate.build(con, d.day)
+    for name, sql in tables.items():
+        con.execute(f"CREATE TABLE agg_{name} AS {sql}")
+    return con, stats
+
+
+def _total(con, table: str, where: str = "true") -> dict:
+    cols = [c for c in con.table(f"agg_{table}").columns if c not in aggregate_keys(table)]
+    return _sql(con, f"SELECT {', '.join(f'sum({c})::BIGINT AS {c}' for c in cols)} FROM agg_{table} WHERE {where}")[0]
+
+
+def aggregate_keys(table: str) -> set[str]:
+    return {"operating_day", "operator_id", "line", "direction_id", "hour", "stop_uic", "band", "from_uic", "to_uic"}
+
+
+# ---------------------------------------------------------------- pure formulas
+
+
+def test_delay_shares_official_and_strict():
+    counts = dict(zip(metrics.BUCKETS, (1, 1, 6, 2, 1, 1), strict=True)) | {"m_dep": 8}
+    off = metrics.delay_shares(counts)
+    assert off == {
+        "on_time": 9 / 12,  # -60 <= d < 120
+        "early": 1 / 12,
+        "late": 1 / 12,
+        "very_late": 1 / 12,
+        "early_departures": 1 / 8,
+        "measured": 12,
+    }
+    strict = metrics.delay_shares(counts, metrics.STRICT)
+    assert strict["on_time"] == 6 / 12  # 0 <= d < 60
+    assert strict["early"] == 2 / 12
+    assert strict["late"] == 3 / 12  # 60 <= d < 300
+    assert metrics.delay_shares(dict.fromkeys(metrics.BUCKETS, 0))["on_time"] is None
+
+
+def test_thresholds_must_sit_on_histogram_edges():
+    with pytest.raises(ValueError):
+        metrics.Thresholds("odd", early_s=30, late_s=120)
+    with pytest.raises(ValueError):
+        metrics.Thresholds("reversed", early_s=60, late_s=-60 + 0)
+
+
+@pytest.mark.parametrize(
+    ("delay", "bucket"),
+    [(-61, 0), (-60, 1), (-1, 1), (0, 2), (59, 2), (60, 3), (119, 3), (120, 4), (299, 4), (300, 5)],
+)
+def test_bucket_boundaries(delay, bucket):
+    assert duckdb.sql(f"SELECT {metrics.bucket_sql(str(delay))}").fetchall()[0][0] == bucket
+
+
+BANDS = [(4, "night"), (5, "offpeak"), (6, "peak_am"), (9, "offpeak"), (16, "peak_pm"), (19, "offpeak"), (24, "night")]
+
+
+@pytest.mark.parametrize(("hour", "band"), BANDS)
+def test_bands(hour, band):
+    assert duckdb.sql(f"SELECT {metrics.band_sql(str(hour))}").fetchall()[0][0] == band
+
+
+def test_excess_wait_formula():
+    # scheduled every 5 min; one of five trips cancelled -> actual headways 300, 600, 300
+    assert metrics.wait_time(4 * 300, 4 * 300**2) == 150
+    assert metrics.excess_wait(4 * 300, 4 * 300**2, 1200, 2 * 300**2 + 600**2) == 225 - 150
+    assert metrics.excess_wait(0, 0, 0, 0) is None
+
+
+def test_clock_change_nights():
+    assert spring_forward_date(2026) == dt.date(2026, 3, 29)
+    assert is_clock_change_night(dt.date(2026, 3, 28))
+    assert is_clock_change_night(dt.date(2026, 10, 24))
+    assert not is_clock_change_night(dt.date(2026, 10, 25))
+
+
+# ---------------------------------------------------------------- one line, every kind of trip
+
+
+@pytest.fixture
+def mixed(tmp_path):
+    """Line 4, direction 0, stops S1 -> S2 -> S3 (2 min apart). Delays are at S1 dep, S2 dep, S3 arr.
+
+    A 08:00 ran:        +30 (on time), +150 (late), +400 (very late)
+    B 08:10 ran, but its Ist id differs from GTFS (linked by signature):
+                        -90 (early), 0 (on time), -120 arrival at the terminus (counts as 0: on time)
+    C 08:20 cancelled at every stop
+    D 08:30 not in Ist-Daten at all
+    E 08:40 partial:    +10, +70, S3 missing
+    P 08:50 ran:        -30, S2 only a forecast (not measured), +60
+    X 09:00 extra trip (not in GTFS), S1 -> S2: +20, +5 (arrival at its last stop)
+    """
+    d = Day(DEC1)
+    d.trip("A", d.at("08:00"), [S1, S2, S3], delays=[30, 150, 400])
+    d.trip("B", d.at("08:10"), [S1, S2, S3], delays=[-90, 0, -120], ist_id="B-ist")
+    d.trip("C", d.at("08:20"), [S1, S2, S3], cancelled=True, status=["PROGNOSE"] * 3)
+    d.trip("D", d.at("08:30"), [S1, S2, S3], in_ist=False)
+    d.trip("E", d.at("08:40"), [S1, S2, S3], delays=[10, 70, MISSING])
+    d.trip("P", d.at("08:50"), [S1, S2, S3], delays=[-30, 0, 60], status=["REAL", "PROGNOSE", "REAL"])
+    d.trip("X", d.at("09:00"), [S1, S2], delays=[20, 5], in_plan=False)
+    return _build(tmp_path, d)
+
+
+def test_trip_linking_and_outcomes(mixed):
+    con, stats = mixed
+    assert stats["linked_by_id"] == 4  # A, C, E, P
+    assert stats["linked_by_signature"] == 1  # B
+    assert stats["extra_trips"] == 1  # X
+    outcomes = {r["plan_trip"]: r["outcome"] for r in _sql(con, "SELECT plan_trip, outcome FROM trips")}
+    assert outcomes == {"A": "ran", "B": "ran", "C": "cancelled", "D": "no_data", "E": "partial", "P": "ran"}
+    # the extra trip got its direction from its stop sequence
+    assert _sql(con, "SELECT DISTINCT direction_id FROM events WHERE kind = 'extra'") == [{"direction_id": 0}]
+
+
+def test_event_figures(mixed):
+    con, _ = mixed
+    t = _total(con, "line_hour")
+    assert {k: t[k] for k in ("ev_sched", "ev_present", "ev_ran", "ev_cancelled", "ev_measured")} == {
+        "ev_sched": 18,
+        "ev_present": 14,  # D missing (3), E's S3 missing
+        "ev_ran": 11,  # minus C's 3 cancelled
+        "ev_cancelled": 3,
+        "ev_measured": 10,  # minus P's forecast at S2
+    }
+    assert (t["ev_extra_ran"], t["ev_extra_measured"]) == (2, 2)
+    assert [t[b] for b in metrics.BUCKETS] == [1, 1, 6, 2, 1, 1]
+    assert t["m_dep"] == 8  # measured departures: A2 B2 E2 P1 X1
+    shares = metrics.delay_shares(t)
+    assert shares["on_time"] == 9 / 12
+    assert shares["early_departures"] == 1 / 8
+    assert (t["first_n"], t["first_delay_sum_s"]) == (4, 30 - 90 + 10 - 30)
+    # stop_band holds the same event counts, split by stop
+    s = _total(con, "stop_band")
+    assert all(s[k] == t[k] for k in s)
+    assert _total(con, "stop_band", f"stop_uic = {S3}")["ev_sched"] == 6
+
+
+def test_trip_figures(mixed):
+    con, _ = mixed
+    t = _total(con, "line_hour")
+    assert {k: t[k] for k in t if k.startswith("trips_")} == {
+        "trips_sched": 6,
+        "trips_ran": 3,
+        "trips_partial": 1,
+        "trips_cancelled": 1,
+        "trips_no_data": 1,
+        "trips_extra": 1,
+    }
+    assert (t["runtime_n"], t["runtime_sum_s"]) == (6, 6 * 240)
+
+
+def test_delay_added_per_section(mixed):
+    con, _ = mixed
+    rows = _sql(con, "SELECT from_uic, to_uic, n_sched, n, added_sum_s FROM agg_sections ORDER BY from_uic")
+    assert rows == [
+        # A +120, B +90, E +60; P is not measured at S2
+        {"from_uic": S1, "to_uic": S2, "n_sched": 6, "n": 3, "added_sum_s": 120 + 90 + 60},
+        # A +250, B -120 (raw arrival delay, not set to 0 here)
+        {"from_uic": S2, "to_uic": S3, "n_sched": 6, "n": 2, "added_sum_s": 250 - 120},
+    ]
+
+
+def test_hour_and_band(mixed):
+    con, _ = mixed
+    rows = _sql(con, "SELECT hour, sum(ev_sched)::INT AS n FROM agg_line_hour GROUP BY hour ORDER BY hour")
+    assert rows == [{"hour": 8, "n": 18}, {"hour": 9, "n": 0}]  # X ran at 09:00 but was not scheduled
+    assert {r["band"] for r in _sql(con, "SELECT DISTINCT band FROM agg_stop_band")} == {"peak_am", "offpeak"}
+
+
+# ---------------------------------------------------------------- excess wait time
+
+
+def test_excess_wait_time(tmp_path):
+    """Bus 33, S1 -> S2, every 5 min from 07:00 to 07:30 (7 trips), all exactly on time, except:
+    07:10 cancelled; 07:35 present but only forecast (fate unknown); an early trip at 05:00.
+
+    Scheduled series at S1 (known fate only): 07:00 ... 07:30 -> 6 headways of 300 s.
+    Actual series: 07:00 07:05 07:15 07:20 07:25 07:30 -> 300 600 300 300 300.
+    The 05:00 -> 07:00 headway (2 h) is over the limit; hour 5 is not high-frequency anyway.
+    S2 is the last stop: nobody boards there, no headways.
+    """
+    d = Day(DEC1)
+    kw = {"line": "33", "operator": BUS, "step_min": 3}
+    d.trip("early", d.at("05:00"), [S1, S2], **kw)
+    for m in range(0, 35, 5):
+        d.trip(f"t{m}", d.at(f"07:{m:02d}"), [S1, S2], cancelled=(m == 10), **kw)
+    d.trip("t35", d.at("07:35"), [S1, S2], status=["PROGNOSE", "PROGNOSE"], **kw)
+    con, _ = _build(tmp_path, d)
+    t = _total(con, "line_hour", "hour = 7")
+    assert (t["hs_n"], t["hs_sum"], t["hs_sum2"]) == (6, 1800, 6 * 300**2)
+    assert (t["ha_n"], t["ha_sum"], t["ha_sum2"]) == (5, 1800, 4 * 300**2 + 600**2)
+    assert metrics.excess_wait(t["hs_sum"], t["hs_sum2"], t["ha_sum"], t["ha_sum2"]) == 200 - 150
+    assert _total(con, "line_hour", "hour = 5")["hs_n"] == 0
+    assert _total(con, "stop_band", f"stop_uic = {S2}")["hs_n"] == 0
+
+
+# ---------------------------------------------------------------- night, midnight and clock changes
+
+
+def test_after_midnight_is_hour_24_and_night(tmp_path):
+    d = Day(DEC1)
+    d.trip("late", d.at("00:30", day_offset=1), [S1, S2, S3], line="N1", operator=BUS)
+    con, _ = _build(tmp_path, d)
+    assert _sql(con, "SELECT DISTINCT hour, band FROM events") == [{"hour": 24, "band": "night"}]
+
+
+def test_clock_change_night_after_two_is_left_out(tmp_path):
+    """Night of 24/25 Oct 2026. A trip at 01:30 counts; one at 03:30 is left out. A trip from 01:55 to 02:05
+    is left out of the trip figures; its 01:55 event still counts."""
+    d = Day(dt.date(2026, 10, 24))
+    kw = {"line": "N1", "operator": BUS, "step_min": 10}
+    d.trip("ok", d.at("01:30", 1), [S1, S2], **kw)
+    d.trip("into", d.at("01:55", 1), [S1, S2], **kw)
+    d.trip("three", d.at("03:30", 1), [S1, S2], **kw)
+    con, stats = _build(tmp_path, d)
+    assert [r["plan_trip"] for r in _sql(con, "SELECT plan_trip FROM trips")] == ["ok"]
+    assert stats["excluded_events"] == 3
+    assert _total(con, "line_hour")["ev_sched"] == 3
+
+
+def test_out_of_scope_lines_are_ignored(tmp_path):
+    d = Day(DEC1)
+    d.trip("regional", d.at("08:00"), [S1, S2], line="745", operator=BUS)
+    d.trip("city", d.at("08:00"), [S1, S2], line="33", operator=BUS)
+    con, _ = _build(tmp_path, d)
+    assert {r["line"] for r in _sql(con, "SELECT DISTINCT line FROM agg_line_hour")} == {"33"}

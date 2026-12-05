@@ -38,3 +38,15 @@ def fall_back_date(year: int) -> dt.date:
     """The calendar date on which clocks go back (last Sunday of October, 03:00 -> 02:00)."""
     last = dt.date(year, 10, 31)
     return last - dt.timedelta(days=(last.weekday() + 1) % 7)
+
+
+def spring_forward_date(year: int) -> dt.date:
+    """The calendar date on which clocks go forward (last Sunday of March, 02:00 -> 03:00)."""
+    last = dt.date(year, 3, 31)
+    return last - dt.timedelta(days=(last.weekday() + 1) % 7)
+
+
+def is_clock_change_night(day: dt.date) -> bool:
+    """True if the night after this operating day has a clock change."""
+    nxt = day + dt.timedelta(days=1)
+    return nxt in (spring_forward_date(nxt.year), fall_back_date(nxt.year))
