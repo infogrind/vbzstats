@@ -185,3 +185,38 @@ export function lineMap(sections, stops, {width, extent}) {
 }
 
 export {seconds};
+
+// Every scheduled departure of the day at one stop: the share of days it left on time.
+export function departuresChart(slots, {width, highlight}) {
+  const c = colors();
+  const label = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  // the highlighted window, cut to the hours the line runs so it never stretches the axis
+  const first = slots[0]?.minute ?? 0, last = slots[slots.length - 1]?.minute ?? 0;
+  const [lo, hi] = [Math.max(highlight[0], first - 15), Math.min(highlight[1], last + 15)];
+  return Plot.plot({
+    width,
+    height: 220,
+    marginLeft: 44,
+    x: {label: null, ticks: hourTicks(slots, width < 600 ? 360 : 180), tickFormat: label},
+    y: {domain: [0, 1], label: t.onTime, tickFormat: (d) => pct(d), grid: true},
+    marks: [
+      lo < hi ? Plot.rectX([0], {x1: lo, x2: hi, fill: "var(--theme-foreground-faintest)"}) : null,
+      Plot.dot(slots, {
+        x: "minute",
+        y: "share",
+        r: 3,
+        fill: (d) => (d.minute >= lo && d.minute <= hi ? c.onTime : "currentColor"),
+        fillOpacity: (d) => (d.minute >= lo && d.minute <= hi ? 1 : 0.35),
+        tip: true,
+        title: (d) => `${label(d.minute)}\n${t.onTime}: ${d.onTime} of ${d.known} days (${pct(d.share)})`
+      })
+    ]
+  });
+}
+
+function hourTicks(slots, step) {
+  if (!slots.length) return [];
+  const ticks = [];
+  for (let m = Math.ceil(slots[0].minute / step) * step; m <= slots[slots.length - 1].minute; m += step) ticks.push(m);
+  return ticks;
+}

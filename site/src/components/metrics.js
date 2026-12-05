@@ -101,3 +101,40 @@ export function seriesBy(rows, key, M, preset) {
   }
   return [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, rs]) => [k, figures(sum(rs, M.buckets), M, preset)]);
 }
+
+// Departures (one row per scheduled departure and day) grouped by scheduled minute, for the stop page.
+// A cancelled departure counts as a day the vehicle did not come on time; days without a measurement are left out.
+export function departureSlots(rows, M, preset) {
+  const bounds = [-Infinity, ...M.edges, Infinity];
+  const inRange = (lo, hi) => new Set(M.buckets.map((_, i) => i).filter((i) => bounds[i] >= lo && bounds[i + 1] <= hi));
+  const onTime = inRange(-preset.early_s, preset.late_s);
+  const veryLate = inRange(preset.very_late_s, Infinity);
+  const slots = new Map();
+  for (const r of rows) {
+    let s = slots.get(r.minute);
+    if (!s) slots.set(r.minute, (s = {minute: r.minute, days: 0, measured: 0, onTime: 0, veryLate: 0, cancelled: 0, unknown: 0}));
+    s.days++;
+    if (r.outcome === "measured") {
+      s.measured++;
+      if (onTime.has(r.bucket)) s.onTime++;
+      if (veryLate.has(r.bucket)) s.veryLate++;
+    } else if (r.outcome === "cancelled") s.cancelled++;
+    else s.unknown++;
+  }
+  for (const s of slots.values()) {
+    s.known = s.measured + s.cancelled;
+    s.share = s.known ? s.onTime / s.known : null;
+  }
+  return [...slots.values()].sort((a, b) => a.minute - b.minute);
+}
+
+export const DAY_TYPES = ["weekday", "saturday", "sunday"];
+
+export function dayType(day) {
+  const d = new Date(day + "T00:00:00Z").getUTCDay();
+  return d === 0 ? "sunday" : d === 6 ? "saturday" : "weekday";
+}
+
+export function clock(minute) {
+  return `${String(Math.floor(minute / 60) % 24).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+}
