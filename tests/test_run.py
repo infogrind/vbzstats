@@ -10,6 +10,7 @@ from conftest import read_parquet
 from pipeline import gtfs, run, sources
 
 DEC1 = dt.date(2026, 12, 1)
+AGG_TABLES = ("line_hour", "stop_band", "sections")
 
 
 class FakeReleases:
@@ -69,6 +70,8 @@ def test_run_day_writes_uploads_and_picks_best_gtfs(env):
     assert summary["trips_matched"] == "2/3"
     assert summary["ist_rows"] == 10
     assert releases.assets("data-2026-12") == {"ist-2026-12-01.parquet", "plan-2026-12-01.parquet"}
+    assert releases.assets("agg-2026-12") == {f"{t}-2026-12-01.parquet" for t in AGG_TABLES}
+    assert summary["linked_by_id"] == 2
     # both GTFS subsets were published so that later runs do not rebuild them
     assert releases.assets("gtfs-vbz-2026-11") == {"gtfs-vbz-fp2026-20261128.zip"}
     assert releases.assets("gtfs-vbz-2026-12") == {"gtfs-vbz-fp2026-20261203.zip"}
@@ -90,9 +93,12 @@ def test_plan_only_refresh_fetches_ist_from_release(env):
     root, releases = env
     run.run_day(DEC1, root=root, releases=releases)
     shutil.rmtree(root)  # a fresh runner: nothing local
+    n = len(releases.uploads)
     summary = run.run_day(DEC1, root=root, releases=releases, plan_only=True)
     assert "ist_rows" not in summary
-    assert releases.uploads[-1] == ("data-2026-12", "plan-2026-12-01.parquet")
+    assert releases.uploads[n:] == [("data-2026-12", "plan-2026-12-01.parquet")] + [
+        ("agg-2026-12", f"{t}-2026-12-01.parquet") for t in AGG_TABLES
+    ]
     # the GTFS subsets came from the release, not from a rebuild
     assert (root / "gtfs" / "gtfs-vbz-fp2026-20261203.zip").exists()
 
@@ -103,3 +109,15 @@ def test_rerun_is_idempotent(env):
     first = read_parquet(root / "ist/2026-12/ist-2026-12-01.parquet")
     run.run_day(DEC1, root=root, releases=None)
     assert read_parquet(root / "ist/2026-12/ist-2026-12-01.parquet") == first
+
+
+def test_skip_existing_builds_only_missing_aggregates(env):
+    root, releases = env
+    run.run_day(DEC1, root=root, releases=releases)
+    shutil.rmtree(releases.root / "agg-2026-12")
+    shutil.rmtree(root)
+    n = len(releases.uploads)
+    summary = run.run_day(DEC1, root=root, releases=releases, skip_existing=True)
+    assert "plan_events" not in summary  # ist and plan were taken from the release, not rebuilt
+    assert {tag for tag, _ in releases.uploads[n:]} == {"agg-2026-12"}
+    assert len(read_parquet(root / "agg/2026-12/line_hour-2026-12-01.parquet")) > 0

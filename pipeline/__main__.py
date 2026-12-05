@@ -1,6 +1,6 @@
 """Command line: python -m pipeline {run,backfill} ...
 
-    python -m pipeline run [--date YYYY-MM-DD] [--upload] [--skip-existing] [--plan-only]
+    python -m pipeline run [--date YYYY-MM-DD] [--upload] [--skip-existing] [--plan-only | --aggregate-only]
     python -m pipeline backfill --start YYYY-MM-DD [--end YYYY-MM-DD] [--upload] [--skip-existing] [--prune]
 
 Exit codes: 0 ok; 1 some day failed; 75 the day is not published yet (try again later).
@@ -33,7 +33,12 @@ def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--plan-only",
         action="store_true",
-        help="keep ist-DAY.parquet, only rebuild the schedule (e.g. once later GTFS versions exist)",
+        help="keep ist-DAY.parquet, rebuild the schedule and aggregates (e.g. once later GTFS versions exist)",
+    )
+    p.add_argument(
+        "--aggregate-only",
+        action="store_true",
+        help="keep ist- and plan-DAY.parquet, rebuild only the aggregates (e.g. after a metrics change)",
     )
 
 
@@ -54,7 +59,14 @@ def main(argv: list[str] | None = None) -> int:
     releases = Releases(a.repo) if a.upload else None
 
     def run(day: dt.date) -> dict:
-        return run_day(day, root=a.data_dir, releases=releases, skip_existing=a.skip_existing, plan_only=a.plan_only)
+        return run_day(
+            day,
+            root=a.data_dir,
+            releases=releases,
+            skip_existing=a.skip_existing,
+            plan_only=a.plan_only,
+            aggregate_only=a.aggregate_only,
+        )
 
     if a.cmd == "run":
         day = a.date or yesterday()
@@ -75,8 +87,8 @@ def main(argv: list[str] | None = None) -> int:
             failed[str(day)] = f"{type(e).__name__}: {e}"
         if a.prune and releases:
             paths = Paths(a.data_dir)
-            paths.ist(day).unlink(missing_ok=True)
-            paths.plan(day).unlink(missing_ok=True)
+            for path in [paths.ist(day), paths.plan(day), *paths.aggregates(day)]:
+                path.unlink(missing_ok=True)
     log.info("backfill: %d days, %d failed", len(days), len(failed))
     for d, err in failed.items():
         log.error("  %s: %s", d, err)

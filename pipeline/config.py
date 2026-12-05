@@ -46,4 +46,5 @@ DATA_DIR = Path(os.environ.get("VBZSTATS_DATA", "data"))
 
 # --- GitHub Release storage --------------------------------------------------------
 DATA_RELEASE = "data-{month}"  # month = YYYY-MM
+AGG_RELEASE = "agg-{month}"  # daily aggregate tables (pipeline/aggregate.py)
 GTFS_RELEASE = "gtfs-vbz-{month}"  # month the GTFS version was published; keeps releases small
