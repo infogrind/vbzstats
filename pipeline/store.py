@@ -12,6 +12,11 @@ import logging
 import os
 import subprocess
 from pathlib import Path
+from urllib.error import HTTPError
+
+from pipeline.http import download
+
+ASSET_URL = "https://github.com/{repo}/releases/download/{tag}/{name}"
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +54,13 @@ class Releases:
 
     def download(self, tag: str, name: str, dest_dir: Path) -> Path:
         dest_dir.mkdir(parents=True, exist_ok=True)
+        # The public download URL first: it does not count against the API rate limit, which a backfill
+        # exhausts (the gh CLI then reports a throttled lookup as "release not found").
+        if self.repo:
+            try:
+                return download(ASSET_URL.format(repo=self.repo, tag=tag, name=name), dest_dir / name)
+            except (HTTPError, OSError) as e:
+                log.info("public download of %s/%s failed (%s); trying the API", tag, name, e)
         r = self._gh("release", "download", tag, "--pattern", name, "--dir", str(dest_dir), "--clobber", check=False)
         if r.returncode != 0:
             raise RuntimeError(f"download {tag}/{name} failed: {r.stderr.strip()}")
