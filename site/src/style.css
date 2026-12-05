@@ -1,0 +1,163 @@
+@import url("observablehq:default.css");
+@import url("observablehq:theme-air.css") (prefers-color-scheme: light);
+@import url("observablehq:theme-near-midnight.css") (prefers-color-scheme: dark);
+
+:root {
+  --tram: #1b64be;
+  --bus: #0f4a96;
+  --night: #2b2b4a;
+}
+
+#observablehq-main {
+  max-width: 1100px;
+}
+
+.topnav {
+  display: flex;
+  gap: 1.25rem;
+  font-weight: 600;
+}
+.topnav a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.lead {
+  font-size: 1.1rem;
+  max-width: 48rem;
+}
+.muted {
+  color: var(--theme-foreground-muted);
+}
+.small {
+  font-size: 0.85rem;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 1rem 0 0.5rem;
+}
+.controls form {
+  width: auto;
+  max-width: none;
+}
+
+.verdict {
+  font-size: 1.35rem;
+  line-height: 1.4;
+  max-width: 52rem;
+  margin: 1.5rem 0 1rem;
+}
+
+.tiles .tile h3 {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--theme-foreground-muted);
+}
+.tiles .big {
+  font-size: 2.2rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.tiles p {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+}
+
+.coverage-note {
+  border-left: 4px solid var(--theme-foreground-focus);
+}
+
+/* delay distribution bar */
+.dist-bar {
+  display: flex;
+  gap: 2px;
+  height: 28px;
+  margin: 0.5rem 0;
+}
+.dist-bar span:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.dist-bar span:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.dist-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  font-size: 0.9rem;
+}
+.dist-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 0.35rem;
+}
+
+/* ranking table */
+.table-wrap {
+  overflow-x: auto;
+}
+.ranking {
+  width: 100%;
+  max-width: none;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.ranking th,
+.ranking td {
+  padding: 0.3rem 0.5rem;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.ranking td:first-child,
+.ranking th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--theme-background);
+}
+.ranking .num {
+  text-align: right;
+}
+.ranking .bar {
+  display: inline-block;
+  width: 48px;
+  height: 8px;
+  margin-right: 0.5rem;
+  border-radius: 4px;
+  background: linear-gradient(to right, var(--theme-foreground-focus) calc(var(--v) * 100%), var(--theme-foreground-faintest) 0);
+}
+
+.badge {
+  display: inline-block;
+  min-width: 2.4em;
+  padding: 0.1em 0.4em;
+  border-radius: 4px;
+  text-align: center;
+  font-weight: 700;
+  color: #fff !important;
+  text-decoration: none;
+  background: var(--bus);
+}
+.badge.tram {
+  background: var(--tram);
+}
+.badge.night {
+  background: var(--night);
+}
+.badge.big {
+  font-size: 1.6rem;
+  vertical-align: middle;
+}
+
+@media (max-width: 640px) {
+  .verdict {
+    font-size: 1.15rem;
+  }
+  .tiles .big {
+    font-size: 1.8rem;
+  }
+}

@@ -1,0 +1,99 @@
+// Every piece of UI text, in one place (German comes in Phase 4; keep new strings here).
+import {pct, shareOf, seconds, dateRange} from "./format.js";
+
+export const t = {
+  siteTitle: "How reliable is VBZ?",
+  siteIntro:
+    "Trams and buses of Zurich's city network, measured stop by stop from the operator's own real-time data. Updated every morning.",
+
+  // controls
+  period: "Period",
+  periods: {"7d": "Last 7 days", "30d": "Last 30 days", "12m": "Last 12 months", custom: "Custom"},
+  from: "From",
+  to: "To",
+  band: "Time of day",
+  bands: {all: "All day", peak: "Rush hours", offpeak: "Off-peak", night: "Night"},
+  bandHelp: "Rush hours: Monday to Friday, 06:00–09:00 and 16:00–19:00. Night: after midnight and before 05:00.",
+  threshold: "Standard",
+  thresholds: {official: "VBZ's own", strict: "Strict"},
+  thresholdHelp: (p) =>
+    `VBZ's own: less than 2 min late, at most 1 min early. Strict: less than ${p.strict.late_s / 60} min late, not early at all.`,
+  mode: "Show",
+  modes: {all: "All lines", tram: "Trams", bus: "Buses", night: "Night buses"},
+  sortBy: "Sort by",
+  sorts: {onTime: "Punctuality", cancelled: "Cancellations", ewt: "Extra wait", line: "Line number"},
+  direction: "Direction",
+  bothDirections: "Both directions",
+  towards: (name) => `To ${name}`,
+
+  // figures
+  onTime: "On time",
+  late: "Late",
+  veryLate: "5+ min late",
+  early: "Early",
+  cancelled: "Cancelled",
+  extraWait: "Extra wait",
+  measured: "Measured",
+  onTimeExplain: (f, p) =>
+    `${pct(f.onTime)} of departures left less than ${p.late_s / 60} min late${p.early_s ? ` and not more than ${p.early_s / 60} min early` : " and not early"}.`,
+  veryLateExplain: (f) => `${capitalize(shareOf(f.veryLate, "departures"))} were 5 minutes late or more.`,
+  cancelledExplain: (f) =>
+    `${capitalize(shareOf(f.cancelled, "scheduled trips"))} were cancelled. Another ${pct(f.partial, 1)} ran only part of the way or were only partly recorded.`,
+  ewtExplain: (f) =>
+    f.ewt == null
+      ? "No line here runs every 10 minutes or more often, so we do not compute it."
+      : `On frequent lines, passengers waited ${seconds(f.ewt)} longer on average than the timetable promises.`,
+  noData: "No real-time data",
+  noMeasurements: "No measured departures for this selection.",
+
+  verdict: (f, p, label) =>
+    `${label}, ${pct(f.onTime)} of VBZ departures were on time by ${p.name === "official" ? "VBZ's own standard" : "the strict standard"}. ` +
+    `${capitalize(shareOf(f.late + f.veryLate, "departures"))} were at least ${p.late_s / 60} ${p.late_s === 60 ? "minute" : "minutes"} late, ` +
+    `and ${pct(f.cancelled, 1)} of trips were cancelled.`,
+  periodLabel: (period, from, to) =>
+    ({"7d": "In the last 7 days", "30d": "In the last 30 days", "12m": "In the last 12 months"})[period] ??
+    `From ${dateRange(from, to)}`,
+
+  coverage: (f) =>
+    `We could measure ${pct(f.measuredOfSched)} of the scheduled stops. ` +
+    `${pct(f.notPresent, 1)} had no real-time data, ${pct(f.cancelledEvents, 1)} were cancelled, ` +
+    `and ${pct(f.notMeasured, 1)} had only a forecast instead of a measured time.`,
+  coverageTitle: "What we could measure",
+
+  distribution: "How late were the departures?",
+  distributionNote: "Share of measured departures (at the last stop: arrivals).",
+  ranking: "All lines",
+  rankingNote:
+    "Punctuality and extra wait use measured departures only. Trend: share on time per day (per week for longer periods).",
+  trend: "Trend",
+  cityTrend: "On time, day by day",
+  dailyNote: "Dots: single days. Line: 7-day average.",
+
+  // line page
+  lineTitle: (l) => ({tram: "Tram", bus: "Bus", night: "Night bus", other: "Line"})[l.mode] + " " + l.line,
+  allLines: "← All lines",
+  mapTitle: "Where delay builds up",
+  mapNote:
+    "Each section between two stops is coloured by the delay a vehicle gained (red) or made up (blue) there on average. Grey: no change. Sections with too few measurements are left out.",
+  topSections: "Sections that add the most delay",
+  sectionLine: (a, b, s) => `${a} → ${b}: ${s} per trip`,
+  heatmapTitle: "On time by hour and weekday",
+  heatmapNote: "Share of departures on time. Empty cells: fewer than 30 measured departures.",
+  cancellationsTitle: "Cancelled trips, week by week",
+  runtimeTitle: "Scheduled running time",
+  runtimeNote:
+    "Average scheduled time from the first to the last stop, week by week. If this creeps up, the timetable is being padded: punctuality may improve while the trip gets slower.",
+  noDataLine:
+    "VBZ publishes no real-time data for this line, so we cannot measure it. Its scheduled trips are counted in the coverage figures.",
+  nightNote:
+    "Night buses are measured only until about 02:30: after that, VBZ's real-time data holds only forecasts. The figures on this page describe the first half of the night.",
+  minutes: "min",
+  weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+  hour: "Hour",
+  share: "Share",
+  dataAsOf: (meta) => `Data up to ${meta.last_day}.`
+};
+
+function capitalize(s) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
