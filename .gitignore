@@ -1,0 +1,13 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Data: never commit raw Ist-Daten CSVs, GTFS dumps or per-day Parquet
+data/
+*.csv
+*.zip
+*.duckdb
+*.duckdb.wal
