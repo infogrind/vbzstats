@@ -12,7 +12,7 @@ It is built from the open Ist-Daten (actual times) published on opentransportdat
 - Phase 1 (pipeline): done; 12 months backfilled.
 - Phase 2 (metrics and aggregate tables): done.
 - Phase 3 (site): done (home, line pages, stop pages, methodology).
-- Phase 4 (polish): in progress (data budget done; German and English, accessibility next).
+- Phase 4 (polish): in progress (data budget, German and English done; accessibility next).
 
 ## Pipeline
 
@@ -63,6 +63,9 @@ npm run build                           # static site in site/dist
 - `src/lines/[line].md`: one page per line (map of delay added, hour × weekday, trends, scheduled running time).
 - `src/stops/[stop]/index.md` and `src/stops/[stop]/[line].md`: the lines of a stop; each departure of one line there.
 - `src/methodology.md`: every definition and decision in plain language.
+- German first, English second: `?lang=en` (remembered in the browser; without it the browser's languages decide,
+  German by default). Script text is in `src/components/strings.js` (same keys in both, checked by a test); static
+  text (header, footer, methodology) is in both languages in place, marked `data-lang`.
 - `src/components/`: `strings.js` (all UI text), `metrics.js` (the formulas of `pipeline/metrics.py`; constants come
   from `data/meta.json`, which the pipeline writes), `state.js` (all controls live in the URL), `charts.js`.
 

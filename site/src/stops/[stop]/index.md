@@ -11,7 +11,7 @@ import {query} from "../../components/state.js";
 const stop = await FileAttachment(`../../data/stops/${observable.params.stop}.json`).json();
 const lines = await FileAttachment("../../data/lines.json").json();
 const lineInfo = new Map(lines.map((l) => [l.line, l]));
-document.title = `${stop.name} – VBZ reliability`;
+document.title = t.pageTitle(stop.name);
 // keep the period and standard of the page we came from
 const keep = Object.fromEntries([...new URLSearchParams(location.search)].filter(([k]) => ["period", "from", "to", "th"].includes(k)));
 ```

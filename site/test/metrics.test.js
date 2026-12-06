@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {figures, inBand, weekStart, departureSlots, dayType, clock, fromColumns, departureRows, siteBand} from "../src/components/metrics.js";
-import {shareOf} from "../src/components/format.js";
 
 const M = {
   edges: [-60, 0, 60, 120, 300],
@@ -46,11 +45,8 @@ test("rush hours are weekday-only", () => {
   assert.ok(!off({band: "night", day: "2026-12-06"}));
 });
 
-test("weeks start on Monday; shares read naturally", () => {
+test("weeks start on Monday", () => {
   assert.equal(weekStart("2026-12-06"), "2026-11-30");
-  assert.equal(shareOf(0.125, "trips"), "1 in 8 trips");
-  assert.equal(shareOf(0.62, "trips"), "62% of trips");
-  assert.equal(shareOf(0, "trips"), "no trips");
 });
 
 test("departure slots: cancelled counts as not on time, unmeasured days are left out", () => {

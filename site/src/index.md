@@ -4,7 +4,7 @@ title: How reliable is VBZ?
 
 ```js
 import {t} from "./components/strings.js";
-import {pct, seconds} from "./components/format.js";
+import {pct, seconds, date} from "./components/format.js";
 import {fromColumns, sum, figures, inBand, seriesBy, weekStart} from "./components/metrics.js";
 import {param, dateParam, syncUrl, query, periodRange, spanDays, DEFAULTS} from "./components/state.js";
 import {distributionBar, sparkline, trendChart} from "./components/charts.js";
@@ -14,6 +14,7 @@ import {distributionBar, sparkline, trendChart} from "./components/charts.js";
 const meta = await FileAttachment("data/meta.json").json();
 const lines = await FileAttachment("data/lines.json").json();
 const M = meta.metrics;
+document.title = t.pageTitle();
 // The last 30 days by day, and the 12-month view by whole week (plus the days at its edges); the full year by
 // day only for a custom period. See pipeline/site_data.py.
 const recent = fromColumns(await FileAttachment("data/home/recent.json").json(), meta.first_day);
@@ -97,18 +98,18 @@ const weekly = spanDays(from, to) > 45;
 
 <div class="card coverage-note">
   <h2>${t.coverageTitle}</h2>
-  <p>${t.coverage(city)} <a href="./methodology#coverage">More about the data</a>.</p>
+  <p>${t.coverage(city)} ${html`<a href=${`./methodology#${t.coverageAnchor}`}>${t.moreAboutData}</a>`}.</p>
 </div>
 
 ```js
 const dayPoints = seriesBy(rows, (r) => (weekly ? weekStart(r.day) : r.day), M, preset)
   .filter(([, f]) => f.measured > 0)
-  .map(([k, f]) => ({date: new Date(k), label: weekly ? `Week of ${k}` : k, value: f.onTime, measured: f.measured}));
+  .map(([k, f]) => ({date: new Date(k), label: weekly ? t.weekOf(k) : date(k), value: f.onTime, measured: f.measured}));
 ```
 
 <div class="card">
   <h2>${t.cityTrend}</h2>
-  <p class="muted small">${weekly ? "One point per week." : t.dailyNote}</p>
+  <p class="muted small">${weekly ? t.weeklyNote : t.dailyNote}</p>
   ${resize((width) => trendChart(dayPoints, {width, weekly}))}
 </div>
 
@@ -145,12 +146,12 @@ const sparkDomain = [Math.min(0.5, d3.min(ranked.flatMap((l) => l.spark), (d) =>
 const link = (l) => `./lines/${encodeURIComponent(l.line)}${query(state, DEFAULTS)}`;
 ```
 
-<p class="muted small">${t.rankingNote} Best first.</p>
+<p class="muted small">${t.rankingNote}</p>
 
 <div class="table-wrap">
 <table class="ranking">
 <thead><tr>
-  <th>Line</th><th class="num">${t.onTime}</th><th>${t.trend}</th><th class="num">${t.veryLate}</th>
+  <th>${t.lineHeader}</th><th class="num">${t.onTime}</th><th>${t.trend}</th><th class="num">${t.veryLate}</th>
   <th class="num">${t.cancelled}</th><th class="num">${t.extraWait}</th><th class="num">${t.measured}</th>
 </tr></thead>
 <tbody>${ranked.map((l) => l.f.measured
@@ -165,10 +166,10 @@ const link = (l) => `./lines/${encodeURIComponent(l.line)}${query(state, DEFAULT
     </tr>`
   : html`<tr class="muted">
       <td><a class="badge ${l.mode}" href=${link(l)}>${l.line}</a></td>
-      <td colspan="5">${l.has_data ? "No measured departures in this period" : t.noData}</td>
+      <td colspan="5">${l.has_data ? t.noMeasuredInPeriod : t.noData}</td>
       <td class="num">${pct(l.f.measuredOfSched ?? 0)}</td>
     </tr>`)}</tbody>
 </table>
 </div>
 
-<p class="muted small">${t.measured}: the share of the line's scheduled stops for which we have a measured time. ${t.dataAsOf(meta)}</p>
+<p class="muted small">${t.measuredNote} ${t.dataAsOf(meta)}</p>

@@ -4,7 +4,7 @@ title: Line
 
 ```js
 import {t} from "../components/strings.js";
-import {pct, seconds, signedSeconds} from "../components/format.js";
+import {pct, seconds, signedSeconds, date} from "../components/format.js";
 import {fromColumns, sum, figures, inBand, seriesBy, weekStart, weekdayIndex} from "../components/metrics.js";
 import {param, dateParam, syncUrl, query, periodRange, spanDays, DEFAULTS} from "../components/state.js";
 import {distributionBar, trendChart, cancellationBars, heatmap, runtimeChart, lineMap} from "../components/charts.js";
@@ -22,7 +22,7 @@ const M = meta.metrics;
 // line_hour rows carry an hour; give them the pipeline's band (metrics.band_sql), which inBand maps to site bands
 const bandOf = (h) => (h < 5 || h >= 24 ? "night" : h >= 6 && h < 9 ? "peak_am" : h >= 16 && h < 19 ? "peak_pm" : "offpeak");
 for (const r of hourly) r.band = bandOf(r.hour);
-document.title = `${t.lineTitle(line)} – VBZ reliability`;
+document.title = t.pageTitle(t.lineTitle(line));
 ```
 
 ```js
@@ -73,7 +73,7 @@ const f = figures(sum(rows, M.buckets), M, preset);
 const weekly = spanDays(from, to) > 45;
 ```
 
-<div class="verdict">${f.measured ? `${t.periodLabel(period, from, to)}, ${pct(f.onTime)} of this line's departures were on time.` : t.noMeasurements}</div>
+<div class="verdict">${f.measured ? t.lineVerdict(f, t.periodLabel(period, from, to)) : t.noMeasurements}</div>
 
 <div class="grid grid-cols-4 tiles">
   <div class="card tile"><h3>${t.onTime}</h3><div class="big">${pct(f.onTime)}</div><p>${t.onTimeExplain(f, preset)}</p></div>
@@ -90,12 +90,12 @@ const weekly = spanDays(from, to) > 45;
 
 <div class="card coverage-note">
   <h2>${t.coverageTitle}</h2>
-  <p>${t.coverage(f)} <a href="../methodology#coverage">More about the data</a>.</p>
+  <p>${t.coverage(f)} ${html`<a href=${`../methodology#${t.coverageAnchor}`}>${t.moreAboutData}</a>`}.</p>
 </div>
 
 ## ${t.mapTitle}
 
-<p class="muted small">${t.mapNote} Detours that only a few trips took in the period are not drawn.</p>
+<p class="muted small">${t.mapNote}</p>
 
 ```js
 // sections: sum over the period, band and direction; mean delay added per measured trip
@@ -135,7 +135,7 @@ display(html`<div class="grid grid-cols-2">${mapsByDir.map((m) => html`<div clas
 
 ## ${t.heatmapTitle}
 
-<p class="muted small">${t.heatmapNote} This chart ignores the time-of-day filter.</p>
+<p class="muted small">${t.heatmapNote}</p>
 
 ```js
 const heatRows = hourly.filter((r) => inPeriod(r) && inDir(r));
@@ -151,7 +151,7 @@ const cells = seriesBy(heatRows, (r) => `${weekdayIndex(r.day)}|${String(r.hour)
 ```js
 const points = seriesBy(rows, (r) => (weekly ? weekStart(r.day) : r.day), M, preset)
   .filter(([, g]) => g.measured > 0)
-  .map(([k, g]) => ({date: new Date(k), label: weekly ? `Week of ${k}` : k, value: g.onTime, measured: g.measured}));
+  .map(([k, g]) => ({date: new Date(k), label: weekly ? t.weekOf(k) : date(k), value: g.onTime, measured: g.measured}));
 const weeks = seriesBy(rows, (r) => weekStart(r.day), M, preset)
   .filter(([, g]) => g.cancelled != null)
   .map(([k, g]) => ({date: new Date(k), label: k, value: g.cancelled}));
@@ -171,7 +171,7 @@ const routeNames = Object.fromEntries(Object.entries(lineFile.routes).map(([d, [
 
 <div class="card">
   <h3>${t.cityTrend}</h3>
-  <p class="muted small">${weekly ? "One point per week." : t.dailyNote}</p>
+  <p class="muted small">${weekly ? t.weeklyNote : t.dailyNote}</p>
   ${points.length ? resize((width) => trendChart(points, {width, weekly})) : html`<p class="muted">${t.noMeasurements}</p>`}
 </div>
 

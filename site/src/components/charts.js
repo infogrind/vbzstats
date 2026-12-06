@@ -2,7 +2,7 @@
 // identity is never colour-alone: every chart has labels, a legend or a tooltip, and the numbers are also in text.
 import * as Plot from "npm:@observablehq/plot";
 import {html} from "npm:htl";
-import {pct, seconds, signedSeconds} from "./format.js";
+import {pct, num, seconds, signedSeconds, dateTick} from "./format.js";
 import {t} from "./strings.js";
 
 const dark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -21,12 +21,15 @@ const PALETTE = {
   }
 }; // prettier-ignore
 
+// days between the first and last date of chart points (for the date tick format)
+const spanOf = (points) => (points.length ? (Math.max(...points.map((d) => +d.date)) - Math.min(...points.map((d) => +d.date))) / 864e5 : 0);
+
 export const colors = () => PALETTE[dark() ? "dark" : "light"];
 
 // One stacked bar: early | on time | late | very late, with labels underneath (plain HTML).
 export function distributionBar(f, preset) {
   const c = colors();
-  const lateLabel = `${preset.late_s / 60}–${preset.very_late_s / 60} min late`;
+  const lateLabel = t.lateRange(preset);
   const parts = [
     {label: t.early, value: f.early, color: c.early},
     {label: t.onTime, value: f.onTime, color: c.onTime},
@@ -71,7 +74,7 @@ export function trendChart(points, {width, weekly = false}) {
     width,
     height: 220,
     marginLeft: 44,
-    x: {type: "utc", label: null, ...(points.length <= 14 ? {ticks: "day", tickFormat: "%-d %b"} : {})},
+    x: {type: "utc", label: null, tickFormat: dateTick(spanOf(points)), ...(points.length <= 14 ? {ticks: "day"} : {})},
     y: {label: t.onTime, tickFormat: (d) => pct(d), grid: true, nice: true},
     marks: [
       weekly
@@ -85,7 +88,7 @@ export function trendChart(points, {width, weekly = false}) {
         Plot.pointerX({
           x: "date",
           y: "value",
-          title: (d) => `${d.label}\n${t.onTime}: ${pct(d.value, 1)}\n${t.measured}: ${d.measured.toLocaleString("en")}`
+          title: (d) => `${d.label}\n${t.onTime}: ${pct(d.value, 1)}\n${t.measured}: ${num(d.measured)}`
         })
       )
     ]
@@ -98,12 +101,12 @@ export function cancellationBars(points, {width}) {
     width,
     height: 160,
     marginLeft: 44,
-    x: {type: "utc", label: null},
+    x: {type: "utc", label: null, tickFormat: dateTick(spanOf(points))},
     y: {label: t.cancelled, tickFormat: (d) => pct(d, d < 0.1 ? 1 : 0), grid: true},
     marks: [
       Plot.rectY(points, {x: "date", y: "value", interval: "week", fill: colors().late, inset: 1, rx: 2}),
       Plot.ruleY([0]),
-      Plot.tip(points, Plot.pointerX({x: "date", y: "value", title: (d) => `Week of ${d.label}\n${t.cancelled}: ${pct(d.value, 1)}`}))
+      Plot.tip(points, Plot.pointerX({x: "date", y: "value", title: (d) => `${t.weekOf(d.label)}\n${t.cancelled}: ${pct(d.value, 1)}`}))
     ]
   });
 }
@@ -128,7 +131,7 @@ export function heatmap(cells, {width}) {
         fill: "value",
         rx: 2,
         tip: true,
-        title: (d) => `${t.weekdays[d.weekday]} ${label(d.hour)}:00–${label(d.hour + 1)}:00\n${t.onTime}: ${pct(d.value, 1)}\n${t.measured}: ${d.measured}`
+        title: (d) => `${t.weekdays[d.weekday]} ${label(d.hour)}:00–${label(d.hour + 1)}:00\n${t.onTime}: ${pct(d.value, 1)}\n${t.measured}: ${num(d.measured)}`
       })
     ]
   });
@@ -142,7 +145,7 @@ export function runtimeChart(points, directionNames, {width}) {
     width,
     height: 200,
     marginLeft: 44,
-    x: {type: "utc", label: null},
+    x: {type: "utc", label: null, tickFormat: dateTick(spanOf(points))},
     y: {label: t.minutes, grid: true},
     color: {domain: names, range: c.series, legend: true},
     marks: [
@@ -172,7 +175,7 @@ export function lineMap(sections, stops, {width, extent}) {
       range: c.div,
       clamp: true,
       legend: true,
-      label: "Delay added per trip (seconds)",
+      label: t.delayAddedLegend,
       tickFormat: (d) => (d > 0 ? "+" : "") + d
     },
     marks: [
@@ -180,7 +183,7 @@ export function lineMap(sections, stops, {width, extent}) {
         x1: "lon1", y1: "lat1", x2: "lon2", y2: "lat2",
         stroke: "added", strokeWidth: 6, strokeLinecap: "round",
         tip: true,
-        title: (d) => `${d.from} → ${d.to}\n${signedSeconds(d.added)} per trip\n${d.n.toLocaleString("en")} trips measured`
+        title: (d) => t.sectionTip(d, signedSeconds(d.added))
       }), // prettier-ignore
       Plot.dot(stops, {x: "lon", y: "lat", r: 2.5, fill: "var(--theme-background)", stroke: c.ink, strokeWidth: 1, tip: true, title: "name"}),
       Plot.text(terminals, {x: "lon", y: "lat", text: "name", dy: -10, fontSize: 11, fill: c.ink, stroke: "var(--theme-background)", strokeWidth: 3})
@@ -212,7 +215,7 @@ export function departuresChart(slots, {width, highlight}) {
         fill: (d) => (d.minute >= lo && d.minute <= hi ? c.onTime : "currentColor"),
         fillOpacity: (d) => (d.minute >= lo && d.minute <= hi ? 1 : 0.35),
         tip: true,
-        title: (d) => `${label(d.minute)}\n${t.onTime}: ${d.onTime} of ${d.known} days (${pct(d.share)})`
+        title: (d) => t.departureTip(label(d.minute), d)
       })
     ]
   });

@@ -1,16 +1,219 @@
 ---
-title: How we measure
-toc: true
+title: Methodik / How we measure
 ---
 
 ```js
+import {t} from "./components/strings.js";
+import {date} from "./components/format.js";
 const meta = await FileAttachment("data/meta.json").json();
 const lines = await FileAttachment("data/lines.json").json();
 const M = meta.metrics;
 const P = M.presets;
 const byMode = (m) => lines.filter((l) => l.mode === m).map((l) => l.line).join(", ");
-const noData = lines.filter((l) => !l.has_data).map((l) => l.line).join(" and ");
+const noData = (and) => lines.filter((l) => !l.has_data).map((l) => l.line).join(` ${and} `);
+document.title = t.pageTitle(t.methodologyTitle);
 ```
+
+<!-- Both languages; the page language is shown (see components/lang.js). Keep the two in step. -->
+
+<div data-lang="de">
+
+# So messen wir
+
+Diese Seite zeigt, wie pünktlich und zuverlässig die Trams und Busse der VBZ waren, und zwar nur mit offenen Daten.
+Hier steht, was jede Zahl bedeutet, woher die Daten kommen, was wir weglassen und warum. Wenn etwas unklar ist oder
+falsch aussieht, [melden Sie es bitte](https://github.com/infogrind/vbzstats/issues).
+
+## Woher die Daten kommen
+
+- **Was tatsächlich geschah:** die *Ist-Daten v2* von [opentransportdata.swiss](https://opentransportdata.swiss), der
+  Schweizer Open-Data-Plattform für den öffentlichen Verkehr. Sie veröffentlicht jeden Tag eine Datei mit jedem Halt
+  jeder Fahrt in der Schweiz vom Vortag: die geplante Zeit, die tatsächliche Zeit und ob die Fahrt ausfiel. Die
+  tatsächlichen Zeiten erfasst das Echtzeitsystem der VBZ (dasselbe, das die Abfahrtsanzeigen speist).
+- **Was geplant war:** der offizielle Fahrplan (*GTFS*) von derselben Plattform. Wir brauchen ihn, um zu wissen,
+  welche Fahrten hätten stattfinden sollen: Eine Fahrt ganz ohne Echtzeitdaten fehlt in der ersten Datei einfach.
+- Wir verarbeiten jeden Tag am Morgen danach. Die Daten reichen zurzeit vom ${date(meta.first_day)} bis zum ${date(meta.last_day)}.
+
+## Welche Linien
+
+Wir erfassen das **Stadtnetz** der VBZ:
+
+- **Trams:** ${byMode("tram")}.
+- **Busse:** ${byMode("bus")}. Einige davon (61, 66, 89, 99) verlassen für ein paar Haltestellen die Stadt; wir zählen die ganze Linie, denn die Linie ist das, was Fahrgäste erleben.
+- **Nachtbusse:** ${byMode("night")}. Das sind die Nachtlinien mit mindestens der Hälfte ihrer Haltestellen in Zürich.
+- **Seilbahn Rigiblick (23).**
+
+Nicht dabei sind die Regionalbusse der VBZ (dreistellige Nummern), die vor allem ausserhalb der Stadt fahren, und
+die Nachtlinien, für die dasselbe gilt (N16, N30, N34, N36, N79, N91). Diese Liste ist von Hand festgelegt und wird
+bei jedem Fahrplanwechsel im Dezember geprüft.
+
+Die Linien ${noData("und")} liefern gar keine Echtzeitdaten. Sie sind aufgeführt, aber wir können sie nicht messen.
+
+## Pünktlich
+
+Eine Abfahrt ist **pünktlich** nach der **Definition der VBZ**, wenn sie **weniger als ${P.official.late_s / 60} Minuten
+zu spät** und **höchstens ${P.official.early_s / 60} Minute zu früh** erfolgt. So definieren es die VBZ selbst; diese
+Zahl steht deshalb überall auf der Seite im Vordergrund.
+
+Der **strenge** Massstab (unter «Massstab» auf «Streng» stellen) zählt eine Abfahrt nur dann als pünktlich, wenn sie
+**weniger als ${P.strict.late_s / 60} Minute zu spät** und **gar nicht zu früh** erfolgt. Das kommt näher an das heran,
+was jemand mit einem knappen Anschluss erlebt.
+
+- **Verspätung** ist die tatsächliche minus die geplante Zeit. Geplante Zeiten sind auf die Minute veröffentlicht
+  (12:04), tatsächliche Zeiten auf die Sekunde (12:04:50). Wir messen wie die VBZ an der veröffentlichten Minute.
+  «Pünktlich» kann deshalb bis zu einer Minute enthalten, die der Fahrplan nicht zeigt.
+- Wir nehmen an jeder Haltestelle die **Abfahrt**, ausser an der **Endhaltestelle einer Fahrt: dort die Ankunft**,
+  denn dort steigt niemand ein. **Eine zu frühe Ankunft an der Endhaltestelle gilt als pünktlich**, weil deswegen
+  niemand das Fahrzeug verpasst.
+- **Zu frühe Abfahrten** zählen wir zusätzlich separat: Ein Fahrzeug, das mehr als ${P.official.early_s / 60} Minute
+  zu früh abfährt, ist für Fahrgäste schlimmer als ein verspätetes, weil sie es verpassen.
+- Wir zählen nur **gemessene** Zeiten (siehe [Was wir messen konnten](#coverage)). Prognosen und Schätzungen
+  verwenden wir nie.
+- **Zusatzfahrten**, die nicht im Fahrplan stehen (von der Leitstelle eingesetzt oder Halte auf einer Umleitung),
+  zählen, wenn sie gemessen wurden: Es sind echte Abfahrten, die Fahrgäste nehmen konnten.
+
+## Wie spät
+
+Wir zeigen keine durchschnittliche Verspätung, weil einige sehr späte Fahrten verdecken würden, wie die meisten
+Fahrten verliefen. Stattdessen zeigen wir den Anteil der Abfahrten in jeder Stufe: **zu früh** (mehr als
+${P.official.early_s / 60} Minute zu früh), **pünktlich**, **verspätet** (${P.official.late_s / 60} bis
+${P.official.very_late_s / 60} Minuten) und **stark verspätet** (${P.official.very_late_s / 60} Minuten oder mehr).
+Beim strengen Massstab verschieben sich die Stufen mit seinen Grenzen.
+
+## Ausgefallene Fahrten
+
+Wir vergleichen jede Fahrt im Fahrplan mit den Echtzeitdaten:
+
+- **Ausgefallen:** Die VBZ haben die ganze Fahrt als ausgefallen markiert. Das ist die Ausfallquote, die überall
+  steht.
+- **Teilweise gefahren oder teilweise erfasst:** Die Fahrt fand statt, aber nicht an ihrer ersten oder letzten
+  Haltestelle. Das kann eine vorzeitige Wende sein oder ein Ausfall der Echtzeitdaten unterwegs. Die Daten erlauben
+  nicht, die beiden zu unterscheiden; wir zeigen diese Zahl deshalb separat und zählen sie nicht als ausgefallen.
+- **Keine Daten:** Die Fahrt steht im Fahrplan, fehlt aber ganz in den Echtzeitdaten. Sie kann ohne Markierung
+  ausgefallen oder nicht erfasst worden sein. Wir zählen sie bei der Abdeckung, nicht als ausgefallen.
+- Fahrten, bei denen in der Mitte ein Halt fehlt, gelten als gefahren: Manche Linien haben eine Haltestelle, die das
+  Echtzeitsystem nie meldet.
+
+## Zusätzliche Wartezeit
+
+Auf Linien mit dichtem Takt schauen die Leute nicht auf den Fahrplan: Sie gehen zur Haltestelle und warten auf das
+nächste Fahrzeug. Für sie zählen unregelmässige Abstände mehr als Pünktlichkeit. Sollte alle 6 Minuten ein Tram
+kommen, kommen aber zwei zusammen und dann 12 Minuten keines, kann jedes davon «pünktlich» sein, und die Fahrgäste
+warten trotzdem länger.
+
+Die **zusätzliche Wartezeit** sagt, wie viele Sekunden jemand, der zu einem zufälligen Zeitpunkt an die Haltestelle
+kommt, im Schnitt länger wartete, als der Fahrplan verspricht. Für jede Haltestelle, Linie und Richtung nehmen wir
+die Abstände zwischen den Abfahrten (h):
+
+- *Versprochene Wartezeit* = Σh² / (2 Σh) über die geplanten Abstände.
+- *Tatsächliche Wartezeit* = dasselbe über die tatsächlichen Abstände.
+- *Zusätzliche Wartezeit* = tatsächliche minus versprochene.
+
+Regeln:
+
+- Wir berechnen sie nur, wo eine Linie von einer Haltestelle in einer Richtung **mindestens
+  ${M.high_frequency_min_departures}-mal pro Stunde** fährt (alle 10 Minuten oder öfter). Auf selteneren Linien
+  richten sich die Leute nach dem Fahrplan, und die Pünktlichkeit ist das bessere Mass.
+- **Ausgefallene Fahrten** zählen: Sie hinterlassen eine grössere Lücke, und genau das erleben die Fahrgäste.
+- **Abfahrten, über die wir nichts wissen** (keine Echtzeitdaten oder nur eine Prognose), fehlen in den geplanten
+  wie in den tatsächlichen Abständen. Sonst sähe eine Lücke in den Daten aus wie ein ausgefallenes Tram.
+- Abstände über ${M.max_headway_s / 60} Minuten (die Nachtpause) zählen nicht.
+
+## Wo Verspätung entsteht
+
+Auf jeder Linienseite färbt die Karte jeden Abschnitt zwischen zwei Haltestellen nach der **Verspätung, die ein
+Fahrzeug dort im Schnitt aufbaute**: die Verspätung bei der Abfahrt an der nächsten Haltestelle minus die Verspätung
+bei der Abfahrt an dieser. Rote Abschnitte bauen Verspätung auf, blaue holen etwas auf. Der Aufenthalt an der
+nächsten Haltestelle ist eingerechnet.
+
+Die Verspätung, die ein Fahrzeug schon bei der Abfahrt an seiner ersten Haltestelle hat, zählt für keinen Abschnitt.
+Ein Abschnitt erscheint nur, wenn im gewählten Zeitraum mindestens 20 Fahrten darauf gemessen wurden.
+
+## Geplante Fahrzeit
+
+Jede Linienseite zeigt auch die **geplante** Zeit von der ersten bis zur letzten Haltestelle. Wird sie langsam länger,
+bauen die VBZ Reserve in den Fahrplan ein: Die Pünktlichkeit steigt dann, ohne dass die Trams oder Busse schneller
+werden. Wir zeigen sie, damit das sichtbar wird.
+
+Damit wir Gleiches mit Gleichem vergleichen, folgen wir pro Richtung einer Strecke: der von der ersten zur letzten
+Haltestelle, die im letzten Jahr die meisten Fahrten fuhren. Kürzere Fahrten (ins oder aus dem Depot, oder wenn eine
+Linie wegen Bauarbeiten geteilt wird) zählen nicht, denn sie liessen den Durchschnitt sinken, obwohl der Fahrplan
+nicht schneller wurde. Wochen, in denen weniger als 8 von 10 Fahrten die ganze Strecke fuhren, sind mit einem leeren
+Kreis markiert; Wochen, in denen keine es tat, sind eine Lücke in der Linie.
+
+## Ihre Abfahrt an einer Haltestelle
+
+Jede Haltestelle hat pro Linie und Richtung eine Seite, die beantwortet: *«Wie oft war mein Tram um diese Zeit
+pünktlich?»*
+
+- Eine **Abfahrt** ist eine geplante Zeit im Fahrplan, zum Beispiel 07:56 montags bis freitags. Wir suchen sie an
+  jedem Tag des gewählten Zeitraums mit derselben Art von Tag: Montag bis Freitag, Samstag oder Sonntag. Feiertage
+  zählen nach ihrem Wochentag.
+- Eine Abfahrt ist **pünktlich** nach derselben Regel wie überall (Definition der VBZ oder streng).
+- Eine **ausgefallene** Abfahrt zählt als Tag, an dem das Fahrzeug nicht pünktlich kam: Für Sie an der Haltestelle
+  kam es nicht.
+- Tage, an denen die Abfahrt stattfand, aber **keine gemessene Zeit** hat, fehlen, weil wir nicht sagen können, ob
+  sie pünktlich war. Die Seite sagt, wie viele es waren.
+- Gezeigt werden nur Abfahrten, die im Zeitraum an **mindestens 3 Tagen** geplant waren. So erscheint eine einmalige
+  Zusatzfahrt oder eine kurze Fahrplanänderung nicht als regelmässige Abfahrt.
+- An der Endhaltestelle einer Fahrt gibt es keine Abfahrt, also auch keine Seite für diese Linie und Richtung.
+- Haltestellen und Linien erscheinen nur, wenn die Linie die Haltestelle im letzten Jahr an mindestens 30 Tagen
+  bediente.
+
+## Tageszeit
+
+- **Stosszeiten:** Montag bis Freitag, 06:00–09:00 und 16:00–19:00. Feiertage an einem Werktag zählen als Werktage.
+- **Nacht:** nach Mitternacht und vor 05:00.
+- **Übrige Zeit:** alle anderen Zeiten, auch am Wochenende.
+- Eine Fahrt zählt an jeder Haltestelle zur Stunde ihrer geplanten Abfahrt dort.
+- Ein Betriebstag dauert über Mitternacht hinaus: Ein Nachtbus um 00:30 gehört zum Abend davor. Alle Zeiten sind
+  Zürcher Zeit.
+
+## Die Nächte der Zeitumstellung
+
+Wenn im März und im Oktober die Uhren umgestellt werden, liegen die Fahrplandaten und der tatsächliche Nachtbetrieb
+nach 02:00 eine Stunde auseinander: Der Fahrplan zählt die verstrichene Zeit, die Nachtbusse fahren nach der Uhr.
+Gemessen an diesem Fahrplan sähen die letzten Nachtbusse aus, als wären sie ausgefallen.
+
+Wir lassen deshalb **in diesen zwei Nächten alles nach 02:00 weg**, auch die Fahrten, die in diese Zeit hineinfahren.
+Das betrifft nur das Nachtnetz, zweimal im Jahr für ein paar Stunden.
+
+<h2 id="coverage">Was wir messen konnten</h2>
+
+Nicht jeder geplante Halt lässt sich messen. Jede Seite sagt deshalb, auf wie viel des geplanten Angebots sie
+beruht:
+
+- **Gemessen:** Das Fahrzeug hielt, und das Echtzeitsystem der VBZ erfasste die Zeit.
+- **Keine Echtzeitdaten:** Der Halt fehlt in der Echtzeitdatei.
+- **Ausgefallen:** Der Halt war als ausgefallen markiert.
+- **Nur Prognose:** Der Halt steht in der Datei, aber nur mit einer Prognose oder Schätzung, nicht mit einer
+  gemessenen Zeit.
+
+**Nachtbusse werden nur bis etwa 02:30 gemessen.** Danach enthalten die Echtzeitdaten der VBZ für das Nachtnetz nur
+noch Prognosen, und nach 04:00 fehlen die meisten Fahrten ganz. Die Pünktlichkeit der Nachtlinien beschreibt deshalb
+nur die erste Hälfte der Nacht, und ihre Abdeckung liegt bei etwa 40 %.
+
+Abgesehen davon werden typischerweise etwa 97 % aller geplanten Halte gemessen. Bei einigen Buslinien liegt der
+Wert deutlich unter 90 %: Ihre Zahlen sind unsicherer, und die Spalte «Gemessen» der Rangliste zeigt das.
+
+## Was wir noch nicht wissen
+
+- **Bekannte Störungen** (Bauarbeiten, Umleitungen, Veranstaltungen) sind auf den meisten Grafiken noch nicht
+  markiert. Sie sind aber auch nicht versteckt: Sie zeigen sich in den Zahlen der Tage, an denen sie stattfanden. Die
+  geplante Fahrzeit markiert die Wochen, in denen viele Fahrten nicht die ganze Strecke fuhren.
+- **Der interne Fahrplan der VBZ** hat vielleicht geplante Zeiten in Sekunden statt in ganzen Minuten. Wenn die VBZ
+  daran messen, können ihre offiziellen Zahlen von unseren abweichen.
+- **Fahrgastzahlen** sind nicht Teil der offenen Daten. Jede Abfahrt zählt gleich, ob das Tram voll oder leer war.
+
+## Quellcode und Daten
+
+Alles ist offen: der Code, der die Daten herunterlädt und verarbeitet, die Definition jeder Zahl und die
+verarbeiteten Daten selbst liegen auf [GitHub](https://github.com/infogrind/vbzstats). Die Definitionen stehen in
+[`pipeline/metrics.py`](https://github.com/infogrind/vbzstats/blob/main/pipeline/metrics.py); diese Seite folgt ihnen.
+
+</div>
+
+<div data-lang="en">
 
 # How we measure
 
@@ -26,7 +229,7 @@ looks wrong, please [open an issue](https://github.com/infogrind/vbzstats/issues
   system (the same one that feeds the departure boards) records the actual times.
 - **What was planned:** the official timetable (*GTFS*) from the same platform. We need it to know which trips should
   have run, because a trip without any real-time data is simply missing from the first file.
-- We process every day the morning after. The data currently covers ${meta.first_day} to ${meta.last_day}.
+- We process every day the morning after. The data currently covers ${date(meta.first_day)} to ${date(meta.last_day)}.
 
 ## Which lines
 
@@ -40,7 +243,7 @@ We cover VBZ's **city network**:
 We leave out VBZ's regional buses (three-digit numbers), which run mostly outside the city, and the night lines
 that do (N16, N30, N34, N36, N79, N91). This list is fixed by hand and checked at every timetable change in December.
 
-Lines ${noData} have no real-time data at all. They are listed, but we cannot measure them.
+Lines ${noData("and")} have no real-time data at all. They are listed, but we cannot measure them.
 
 ## On time
 
@@ -59,7 +262,7 @@ connection experiences.
   there. **Arriving early at the last stop counts as on time**, because it cannot make anyone miss the vehicle.
 - **Early departures** are counted separately as well: a vehicle that leaves more than ${P.official.early_s / 60} minute
   early is worse for passengers than one that is late, because they miss it.
-- We count only **measured** times (see [What we could measure](#coverage)). Forecasts and estimates are never used.
+- We count only **measured** times (see [What we could measure](#coverage-en)). Forecasts and estimates are never used.
 - **Extra trips** that are not in the timetable (added by the dispatchers, or stops served on a diversion) count when
   they were measured: they are real departures that passengers could take.
 
@@ -158,7 +361,7 @@ timetable, the last night buses would look cancelled.
 We therefore leave out **everything after 02:00 on those two nights**, and the trips that run into that time.
 That affects only the night network, for a few hours twice a year.
 
-<h2 id="coverage">What we could measure</h2>
+<h2 id="coverage-en">What we could measure</h2>
 
 Not every planned stop can be measured. Every page therefore says how much of the scheduled service it is based on:
 
@@ -176,8 +379,9 @@ less certain, and the "Measured" column of the ranking shows it.
 
 ## What we do not know yet
 
-- **Known disruptions** (construction work, diversions, events) are not marked on the charts yet. They are not
-  hidden either: they show up in the figures of the days they happened.
+- **Known disruptions** (construction work, diversions, events) are not marked on most charts yet. They are not
+  hidden either: they show up in the figures of the days they happened. The scheduled running time marks the weeks
+  in which many trips did not run the whole route.
 - **VBZ's internal timetable** may have planned times in seconds rather than whole minutes. If VBZ measures against
   those, its official figures can differ from ours.
 - **Passenger numbers** are not part of the open data. Every departure counts the same, whether the tram was full or empty.
@@ -187,3 +391,5 @@ less certain, and the "Measured" column of the ranking shows it.
 Everything is open: the code that downloads and processes the data, the definitions of every figure, and the
 processed data itself are on [GitHub](https://github.com/infogrind/vbzstats). The definitions live in
 [`pipeline/metrics.py`](https://github.com/infogrind/vbzstats/blob/main/pipeline/metrics.py); this page follows them.
+
+</div>

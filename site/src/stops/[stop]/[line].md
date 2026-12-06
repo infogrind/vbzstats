@@ -18,7 +18,7 @@ const deps = departureRows(await FileAttachment(`../../data/departures/${observa
 const M = meta.metrics;
 const line = lines.find((l) => l.line === observable.params.line);
 const served = stop.lines.find((l) => l.line === line.line);
-document.title = `${t.lineAtStop(line, stop.name)} – VBZ reliability`;
+document.title = t.pageTitle(t.lineAtStop(line, stop.name));
 ```
 
 ```js
@@ -86,7 +86,7 @@ const dirName = line.directions[dir] ?? "?";
     <thead><tr>${t.depHeaders.map((x, i) => html`<th class=${i ? "num" : ""}>${x}</th>`)}</tr></thead>
     <tbody>${around.map((s) => html`<tr class=${s === nearest ? "current" : ""}>
       <td><b>${clock(s.minute)}</b></td>
-      <td class="num"><span class="bar" style=${{"--v": s.share ?? 0}}></span>${s.known ? `${s.onTime} of ${s.known} (${pct(s.share)})` : "–"}</td>
+      <td class="num"><span class="bar" style=${{"--v": s.share ?? 0}}></span>${s.known ? t.daysOnTime(s) : "–"}</td>
       <td class="num">${s.days}</td>
       <td class="num">${s.veryLate}</td>
       <td class="num">${s.cancelled}</td>
@@ -103,7 +103,7 @@ const dirName = line.directions[dir] ?? "?";
 
 <div class="card coverage-note">
   <h2>${t.coverageTitle}</h2>
-  <p>${cov.days ? t.stopCoverage(cov) : t.noMeasurements} <a href="../../methodology#coverage">More about the data</a>.</p>
+  <p>${cov.days ? t.stopCoverage(cov) : t.noMeasurements} ${html`<a href=${`../../methodology#${t.coverageAnchor}`}>${t.moreAboutData}</a>`}.</p>
 </div>
 
 <p class="muted small">${t.dataAsOf(meta)}</p>

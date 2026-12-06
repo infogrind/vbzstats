@@ -1,23 +1,28 @@
-// Number and date formatting for laypeople.
+// Number and date formatting for laypeople, in the page language (Swiss conventions in German: 1’234.5).
+import {locale} from "./lang.js";
+
+const percent = [0, 1, 2].map((d) => new Intl.NumberFormat(locale, {style: "percent", minimumFractionDigits: d, maximumFractionDigits: d}));
+const integer = new Intl.NumberFormat(locale, {maximumFractionDigits: 0});
+const decimal1 = new Intl.NumberFormat(locale, {minimumFractionDigits: 1, maximumFractionDigits: 1});
 
 export function pct(x, digits = 0) {
   if (x == null || !isFinite(x)) return "–";
-  return `${(x * 100).toFixed(digits)}%`;
+  return percent[digits].format(x);
 }
 
-// "1 in 8 departures" for small shares, "62% of departures" for large ones, "no departures" for none.
-export function shareOf(x, noun) {
-  if (x == null || !isFinite(x)) return `– of ${noun}`;
-  if (x <= 0) return `no ${noun}`;
-  const n = Math.round(1 / x);
-  return x >= 0.3 || n <= 1 ? `${pct(x)} of ${noun}` : `1 in ${n} ${noun}`;
+export function num(n) {
+  return n == null || !isFinite(n) ? "–" : integer.format(n);
+}
+
+export function num1(x) {
+  return x == null || !isFinite(x) ? "–" : decimal1.format(x);
 }
 
 export function seconds(s) {
   if (s == null || !isFinite(s)) return "–";
   const sign = s < 0 ? "−" : "";
   const a = Math.abs(s);
-  return a < 90 ? `${sign}${Math.round(a)} s` : `${sign}${(a / 60).toFixed(1)} min`;
+  return a < 90 ? `${sign}${Math.round(a)} s` : `${sign}${decimal1.format(a / 60)} min`;
 }
 
 export function signedSeconds(s) {
@@ -25,12 +30,17 @@ export function signedSeconds(s) {
   return (s > 0 ? "+" : "") + seconds(s);
 }
 
-const longDate = new Intl.DateTimeFormat("en-GB", {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"});
+const longDate = new Intl.DateTimeFormat(locale, {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"});
+const shortDate = new Intl.DateTimeFormat(locale, {day: "numeric", month: "short", timeZone: "UTC"});
+const monthYear = new Intl.DateTimeFormat(locale, {month: "short", year: "numeric", timeZone: "UTC"});
+const monthOnly = new Intl.DateTimeFormat(locale, {month: "short", timeZone: "UTC"});
 
 export function date(iso) {
   return longDate.format(new Date(iso + "T00:00:00Z"));
 }
 
-export function dateRange(from, to) {
-  return `${date(from)} to ${date(to)}`;
+// Axis ticks for a time axis: day and month for short spans, months (with the year in January) for long ones.
+export function dateTick(spanDays) {
+  return (d) =>
+    spanDays > 70 ? (d.getUTCMonth() === 0 ? monthYear : monthOnly).format(d) : shortDate.format(d);
 }

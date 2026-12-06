@@ -20,11 +20,11 @@ function dynamicPaths() {
 }
 
 export default {
-  title: "VBZ reliability",
+  title: "VBZ",
   root: "src",
   pages: [
-    {name: "All lines", path: "/"},
-    {name: "How we measure", path: "/methodology"}
+    {name: "VBZ", path: "/"},
+    {name: "Methodik / Methodology", path: "/methodology"}
   ],
   dynamicPaths: dynamicPaths(),
   theme: ["air", "near-midnight"],
@@ -32,12 +32,30 @@ export default {
   sidebar: false,
   toc: false,
   pager: false,
-  // relative links, so the site works under any base path (e.g. GitHub Pages' /vbzstats/)
+  // Language: decided before the page renders (see src/components/lang.js), so data-lang text never flickers.
+  head: `<script>(() => {
+  const langs = ["de", "en"], key = "vbz-lang";
+  let lang = new URLSearchParams(location.search).get("lang");
+  if (langs.includes(lang)) { try { localStorage.setItem(key, lang); } catch {} }
+  else {
+    try { lang = localStorage.getItem(key); } catch {}
+    if (!langs.includes(lang)) lang = (navigator.languages || [navigator.language]).map((l) => l.slice(0, 2).toLowerCase()).find((l) => langs.includes(l)) || "de";
+  }
+  document.documentElement.lang = lang;
+})();</script>`,
+  // relative links, so the site works under any base path (e.g. GitHub Pages' /vbzstats/); both languages, one shown
   header: ({path}) => {
     const up = "../".repeat(path.split("/").length - 2) || "./";
-    return `<nav class="topnav"><a href="${up}">VBZ reliability</a><a href="${up}methodology">How we measure</a></nav>`;
+    return `<nav class="topnav">
+  <a href="${up}"><span data-lang="de">VBZ-Zuverlässigkeit</span><span data-lang="en">VBZ reliability</span></a>
+  <a href="${up}methodology"><span data-lang="de">So messen wir</span><span data-lang="en">How we measure</span></a>
+  <button type="button" class="lang-switch" data-lang="de" data-to="en" lang="en">English</button>
+  <button type="button" class="lang-switch" data-lang="en" data-to="de" lang="de">Deutsch</button>
+</nav>`;
   },
-  footer: `Data: <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> (Ist-Daten v2, GTFS), updated daily.
-Source code: <a href="https://github.com/infogrind/vbzstats">github.com/infogrind/vbzstats</a>.`,
+  footer: `<span data-lang="de">Daten: <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> (Ist-Daten v2, GTFS), täglich aktualisiert.
+Quellcode: <a href="https://github.com/infogrind/vbzstats">github.com/infogrind/vbzstats</a>.</span>
+<span data-lang="en">Data: <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> (Ist-Daten v2, GTFS), updated daily.
+Source code: <a href="https://github.com/infogrind/vbzstats">github.com/infogrind/vbzstats</a>.</span>`,
   preserveExtension: false
 };

@@ -1,4 +1,5 @@
 // Page state lives in the URL, so every view can be shared as a link.
+import {lang, DEFAULT_LANG} from "./lang.js";
 
 export function param(name, allowed, fallback) {
   const v = new URLSearchParams(location.search).get(name);
@@ -18,6 +19,8 @@ export function syncUrl(values, defaults = {}) {
 export function query(values, defaults = {}) {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(values)) if (v != null && v !== "" && v !== defaults[k]) q.set(k, v);
+  // every link and every synced URL carries the page language (German, the default, is left out)
+  if (!("lang" in values) && lang !== DEFAULT_LANG) q.set("lang", lang);
   const s = q.toString();
   return s ? `?${s}` : "";
 }
