@@ -11,7 +11,8 @@ It is built from the open Ist-Daten (actual times) published on opentransportdat
 - Phase 0 (data exploration): done.
 - Phase 1 (pipeline): done; 12 months backfilled.
 - Phase 2 (metrics and aggregate tables): done.
-- Phase 3 (site): home, line pages and methodology done; stop page next.
+- Phase 3 (site): done (home, line pages, stop pages, methodology).
+- Phase 4 (polish): in progress (data budget done; German and English, accessibility next).
 
 ## Pipeline
 
@@ -60,12 +61,19 @@ npm run build                           # static site in site/dist
 
 - `src/index.md`: home (verdict, figures, coverage, city trend, ranking of all lines).
 - `src/lines/[line].md`: one page per line (map of delay added, hour × weekday, trends, scheduled running time).
+- `src/stops/[stop]/index.md` and `src/stops/[stop]/[line].md`: the lines of a stop; each departure of one line there.
 - `src/methodology.md`: every definition and decision in plain language.
 - `src/components/`: `strings.js` (all UI text), `metrics.js` (the formulas of `pipeline/metrics.py`; constants come
   from `data/meta.json`, which the pipeline writes), `state.js` (all controls live in the URL), `charts.js`.
 
 The site's data files are built from the published aggregates (`pipeline/site_data.py`). They hold additive counts;
 the page sums the rows of the selected period, time band and direction, then computes the figures.
+They are compact JSON stored by column (GitHub Pages compresses JSON on the way, so it costs about what Parquet
+would, and the browser needs no Parquet reader); the file list is in the module docstring.
+
+**Data budget** (first load, compressed, measured on the local build): home 91 kB (12 months: 312 kB; a custom
+period loads the full year by day, about 850 kB), a line page 430–530 kB, a stop page 1 kB, a line at a stop about
+50 kB. Code and fonts add about 350 kB.
 
 ### GitHub Actions
 
