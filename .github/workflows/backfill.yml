@@ -16,6 +16,10 @@ on:
         type: choice
         options: [missing, aggregates, everything]
         default: missing
+      tables:
+        description: "Upload only these aggregate tables, comma-separated (e.g. runtimes: a table added later, with mode aggregates). Empty: all."
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -58,6 +62,7 @@ jobs:
     name: ${{ matrix.range.month }}
     env:
       GH_TOKEN: ${{ github.token }}
+      TABLES: ${{ inputs.tables }}
     steps:
       # This repository uses SHA-256 object IDs, which actions/checkout cannot fetch
       # ("couldn't find remote ref <64-hex id>"). Check out with plain git instead.
@@ -78,3 +83,4 @@ jobs:
           --start ${{ matrix.range.start }} --end ${{ matrix.range.end }}
           ${{ inputs.mode == 'missing' && '--skip-existing' || '' }}
           ${{ inputs.mode == 'aggregates' && '--aggregate-only' || '' }}
+          ${TABLES:+--tables "$TABLES"}

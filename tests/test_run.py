@@ -124,6 +124,15 @@ def test_skip_existing_builds_only_missing_aggregates(env):
     assert len(read_parquet(root / "agg/2026-12/line_hour-2026-12-01.parquet")) > 0
 
 
+def test_aggregate_only_can_upload_one_new_table(env):
+    root, releases = env
+    run.run_day(DEC1, root=root, releases=releases)
+    shutil.rmtree(root)
+    n = len(releases.uploads)
+    run.run_day(DEC1, root=root, releases=releases, aggregate_only=True, tables=("runtimes",))
+    assert releases.uploads[n:] == [("agg-2026-12", "runtimes-2026-12-01.parquet")]
+
+
 def test_site_data_from_a_processed_day(env, tmp_path, monkeypatch):
     root, releases = env
     monkeypatch.setattr(site_data, "STOP_LINE_MIN_DAYS", 1)  # one day of data
@@ -141,7 +150,9 @@ def test_site_data_from_a_processed_day(env, tmp_path, monkeypatch):
     assert not lines["N1"]["has_data"] and lines["N1"]["mode"] == "night"
     assert meta["home"] == {"recent_from": "2026-11-02", "weeks": ["2026-12-07", "2026-11-29"]}  # no whole week
     line4 = json.loads((out / "lines" / "4.json").read_text())
-    assert set(line4) == {"hours", "sections", "sequences", "served", "stops"}
+    assert set(line4) == {"hours", "sections", "sequences", "served", "stops", "routes", "runtimes"}
+    # running time on the regular route only: here every trip runs it, so it matches line_hour's total
+    assert line4["routes"] and sum(line4["runtimes"]["runtime_n"]) == sum(line4["hours"]["runtime_n"])
     assert line4["sequences"]  # the usual stop sequence per direction
     assert all(str(u) in line4["stops"] for seq in line4["sequences"].values() for u in seq)
     # home files: site bands, by column, days as offsets from meta.first_day

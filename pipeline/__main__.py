@@ -15,7 +15,7 @@ import logging
 import sys
 from pathlib import Path
 
-from pipeline import config
+from pipeline import aggregate, config
 from pipeline.days import date_range, yesterday
 from pipeline.run import Paths, run_day
 from pipeline.sources import NotPublishedYet
@@ -39,6 +39,11 @@ def _common(p: argparse.ArgumentParser) -> None:
         "--aggregate-only",
         action="store_true",
         help="keep ist- and plan-DAY.parquet, rebuild only the aggregates (e.g. after a metrics change)",
+    )
+    p.add_argument(
+        "--tables",
+        type=lambda v: tuple(t for t in v.split(",") if t),
+        help="upload only these aggregate tables, comma-separated (e.g. a table added later: runtimes)",
     )
 
 
@@ -67,6 +72,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(site_data.run(a.out, a.data_dir, a.end or yesterday(), a.days)))
         return 0
 
+    if a.tables and (unknown := set(a.tables) - set(aggregate.TABLES)):
+        ap.error(f"unknown tables: {', '.join(sorted(unknown))} (known: {', '.join(aggregate.TABLES)})")
     releases = Releases(a.repo) if a.upload else None
 
     def run(day: dt.date) -> dict:
@@ -77,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
             skip_existing=a.skip_existing,
             plan_only=a.plan_only,
             aggregate_only=a.aggregate_only,
+            tables=a.tables,
         )
 
     if a.cmd == "run":

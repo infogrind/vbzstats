@@ -114,6 +114,7 @@ def run_day(
     skip_existing: bool = False,
     plan_only: bool = False,
     aggregate_only: bool = False,
+    tables: tuple[str, ...] | None = None,
 ) -> dict:
     """Ist-Daten -> ist-DAY.parquet, GTFS -> plan-DAY.parquet, both -> aggregate tables; optionally upload.
 
@@ -121,6 +122,8 @@ def run_day(
         recent day once later GTFS versions exist.
     aggregate_only: keep ist and plan, rebuild only the aggregates (e.g. after a change to the metrics).
     skip_existing: skip the stages whose outputs already exist (in the releases if uploading).
+    tables: upload only these aggregate tables (all are written locally). With aggregate_only, to publish a
+        new table for past days without uploading the unchanged ones again (fewer GitHub API calls).
     """
     paths = Paths(root)
     tag, atag = data_release(day), agg_release(day)
@@ -146,10 +149,10 @@ def run_day(
         releases.ensure(
             atag,
             f"VBZ aggregates {day:%Y-%m}",
-            "Daily aggregate tables of the VBZ city network: line_hour, stop_band, sections. "
+            f"Daily aggregate tables of the VBZ city network: {', '.join(aggregate.TABLES)}. "
             "Additive counts and sums; definitions in pipeline/metrics.py, schema in pipeline/aggregate.py.",
         )
-        releases.upload(atag, files)
+        releases.upload(atag, [f for f, t in zip(files, aggregate.TABLES, strict=True) if not tables or t in tables])
 
     summary["seconds"] = round(time.monotonic() - t0, 1)
     log.info("%s", summary)
