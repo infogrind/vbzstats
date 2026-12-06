@@ -229,6 +229,7 @@ def _trips(con: duckdb.DuckDBPyConnection) -> None:
             SELECT operator_id, line, direction_id, plan_trip, any_value(link) AS link,
                    arg_min(hour, seq) AS hour, arg_min(band, seq) AS band,
                    count(*) AS n_stops,
+                   arg_min(stop_uic, seq) AS first_uic, arg_max(stop_uic, seq) AS last_uic,
                    count(*) FILTER (WHERE present) AS n_present,
                    count(*) FILTER (WHERE ran) AS n_ran,
                    coalesce(bool_or(ran) FILTER (WHERE is_first), false) AS first_ran,

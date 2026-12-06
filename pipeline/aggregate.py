@@ -16,6 +16,11 @@ departures  operating_day, line, direction_id, stop_uic, minute: one row per sch
             ("your tram at around 08:00 was on time on N of M days"). minute = scheduled wall-clock minute counted
             from the start of the operating day (00:30 after midnight = 1470).
 
+runtimes    operating_day, line, direction_id, band, first_uic, last_uic
+            Scheduled running time of the planned trips, per route (first and last stop), so that the site can
+            follow the same route over time: short trips (split service, diversions, trips to the depot) would
+            otherwise pull the average down. line_hour's runtime_n / runtime_sum_s sum over all routes.
+
 direction_id is NULL for extra trips whose direction could not be inferred.
 """
 
@@ -29,10 +34,23 @@ import duckdb
 from pipeline import events, metrics
 from pipeline.config import TZ_NAME
 
-TABLES = ("line_hour", "stop_band", "sections", "departures")
+TABLES = ("line_hour", "stop_band", "sections", "departures", "runtimes")
 # Key columns of any aggregate table; every other column is an additive count or sum.
 KEYS = frozenset(
-    {"operating_day", "operator_id", "line", "direction_id", "hour", "stop_uic", "band", "from_uic", "to_uic", "minute"}
+    {
+        "operating_day",
+        "operator_id",
+        "line",
+        "direction_id",
+        "hour",
+        "stop_uic",
+        "band",
+        "from_uic",
+        "to_uic",
+        "minute",
+        "first_uic",
+        "last_uic",
+    }
 )
 
 _D = metrics.BUCKETS
@@ -164,6 +182,15 @@ DEPARTURES_SQL = f"""
 """
 
 
+RUNTIMES_SQL = """
+    SELECT DATE '{day}' AS operating_day, line, direction_id, band, first_uic, last_uic,
+           count(*)::INTEGER AS runtime_n, sum(runtime_s)::BIGINT AS runtime_sum_s
+    FROM trips WHERE runtime_s IS NOT NULL
+    GROUP BY ALL
+    ORDER BY ALL
+"""
+
+
 def build(con: duckdb.DuckDBPyConnection, day: dt.date) -> dict[str, str]:
     """SQL of each aggregate table, for a connection on which events.build() has run."""
     _headways(con)
@@ -172,6 +199,7 @@ def build(con: duckdb.DuckDBPyConnection, day: dt.date) -> dict[str, str]:
         "stop_band": _table_sql("operator_id, line, direction_id, stop_uic, band", False, day),
         "sections": SECTIONS_SQL.format(day=day),
         "departures": DEPARTURES_SQL.format(day=day),
+        "runtimes": RUNTIMES_SQL.format(day=day),
     }
 
 

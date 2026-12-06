@@ -168,6 +168,23 @@ def test_trip_figures(mixed):
     assert (t["runtime_n"], t["runtime_sum_s"]) == (6, 6 * 240)
 
 
+def test_runtimes_per_route(tmp_path):
+    """Two full trips S1 -> S3 (4 min) and one short trip S1 -> S2 (2 min): one row per route."""
+    d = Day(DEC1)
+    d.trip("F1", d.at("08:00"), [S1, S2, S3], delays=[0, 0, 0])
+    d.trip("F2", d.at("08:10"), [S1, S2, S3], cancelled=True, status=["PROGNOSE"] * 3)  # still scheduled
+    d.trip("S", d.at("08:20"), [S1, S2], delays=[0, 0])
+    con, _ = _build(tmp_path, d)
+    rows = _sql(con, "SELECT first_uic, last_uic, runtime_n, runtime_sum_s FROM agg_runtimes ORDER BY last_uic")
+    assert rows == [
+        {"first_uic": S1, "last_uic": S2, "runtime_n": 1, "runtime_sum_s": 120},
+        {"first_uic": S1, "last_uic": S3, "runtime_n": 2, "runtime_sum_s": 480},
+    ]
+    # line_hour sums over all routes
+    t = _total(con, "line_hour")
+    assert (t["runtime_n"], t["runtime_sum_s"]) == (3, 600)
+
+
 def test_delay_added_per_section(mixed):
     con, _ = mixed
     rows = _sql(con, "SELECT from_uic, to_uic, n_sched, n, added_sum_s FROM agg_sections ORDER BY from_uic")
