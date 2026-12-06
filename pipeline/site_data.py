@@ -5,13 +5,21 @@
 Downloads the aggregate tables of the period (public release URLs, cached under the data dir) and a few
 schedule files for stop names and coordinates, then writes:
 
-    meta.json            period covered, missing days, metric constants (from pipeline/metrics.py)
-    lines.json           the lines in scope: mode, direction names, usual stop sequences, whether they had data
-    stops.json           stop UIC -> name, lat, lon, the lines that serve it (with departures on 30+ days)
-    line_day.parquet     per day x line x band (directions summed): everything the home page needs
-    lines/<L>.parquet    per day x direction x hour for one line (heatmap, trends)
-    sections/<L>.parquet per day x direction x band x section for one line (map of delay added)
-    departures/<stop>/<L>.parquet  every scheduled departure of one line at one stop (stop page)
+    meta.json              period covered, missing days, metric constants (from pipeline/metrics.py)
+    lines.json             the lines in scope: mode, direction names, whether they had data
+    stop-index.json        [uic, name, [lines]] of every stop with a stop page (home page search)
+    home/recent.json       per day x line x site band: the last 30 days, and the days at the start of the
+                           12-month window that do not fill a whole week
+    home/weeks.json        the same per whole week (Monday to Sunday) inside the 12-month window
+    home/days.json         the same per day for the whole period (loaded only for a custom period)
+    lines/<L>.json         one line: per day x direction x hour, per section, its stops and stop sequences
+    stops/<uic>.json       one stop: name and the lines (and directions) with a departures file
+    departures/<uic>/<L>.json  every scheduled departure of one line at one stop, one code per day
+
+Files are compact JSON (GitHub Pages compresses it on the way, so it costs about what Parquet would, and
+the browser needs no Parquet reader). Tables are stored by column; days are offsets from meta.first_day.
+Site bands: rush hours count on weekdays only, so "peak" here is weekday peak and weekend peak hours are
+"offpeak" (metrics.py stores peak bands for every day).
 
 All value columns stay additive counts and sums; the site sums first and divides last, exactly as
 metrics.py describes.
@@ -39,11 +47,13 @@ log = logging.getLogger(__name__)
 
 REPO = "infogrind/vbzstats"
 REFRESH_DAYS = 16  # recent days can be republished (schedule refresh 15 days back): always download again
-# line_day.parquet carries only what the home page uses (it is the largest file of the first load)
+# the home files carry only what the home page uses (they are the largest files of the first load)
 HOME_COLUMNS = (
     *metrics.BUCKETS, "m_dep", "ev_sched", "ev_present", "ev_ran", "ev_cancelled", "ev_measured", "ev_extra_measured",
     "trips_sched", "trips_cancelled", "trips_partial", "trips_no_data", "hs_sum", "hs_sum2", "ha_sum", "ha_sum2",
 )  # fmt: skip
+# the line files: the same, plus the scheduled running time
+LINE_COLUMNS = (*HOME_COLUMNS, "runtime_n", "runtime_sum_s")
 
 
 def _fetch(url: str, dest: Path, refresh: bool) -> Path | None:
@@ -116,19 +126,48 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
 
     if out.exists():
         shutil.rmtree(out)
-    (out / "lines").mkdir(parents=True)
-    (out / "sections").mkdir()
-    stop_lines = _departures(con, files.get("departures", []), out)
+    for d in ("home", "lines", "stops", "departures"):
+        (out / d).mkdir(parents=True)
+    first = days[0]
+    stop_lines = _departures(con, files.get("departures", []), out, first)
 
     value_cols = [c for c in con.table("line_hour").columns if c not in aggregate.KEYS and c in HOME_COLUMNS]
     sums = ", ".join(f"sum({c})::{'BIGINT' if c.endswith(('_sum', '_sum2', '_sum_s')) else 'INTEGER'} AS {c}"
                      for c in value_cols)  # fmt: skip
-    copy = "(FORMAT parquet, COMPRESSION zstd)"
     con.execute(
-        f"""COPY (SELECT operating_day, line, {metrics.band_sql("hour")} AS band, {sums}
-                  FROM line_hour GROUP BY ALL ORDER BY line, band, operating_day)
-                TO '{out / "line_day.parquet"}' {copy}"""
+        f"""CREATE TABLE home_day AS
+            SELECT operating_day, line, {SITE_BAND} AS band, {sums}
+            FROM (SELECT *, {metrics.band_sql("hour")} AS band FROM line_hour)
+            GROUP BY ALL"""
     )
+    # 12-month window as the site computes it (state.js periodRange), and the whole weeks inside it
+    win_from = max(days[-1] - dt.timedelta(days=364), first)
+    week_from = win_from + dt.timedelta(days=-win_from.weekday() % 7)
+    week_to = days[-1] - dt.timedelta(days=(days[-1].weekday() + 1) % 7)  # last Sunday on or before the end
+    recent_from = days[-1] - dt.timedelta(days=29)
+    d = f"(operating_day - DATE '{first}')::INTEGER AS d"
+    order = "ORDER BY line, band, operating_day"
+    _write(out / "home" / "days.json", _columns(con, f"SELECT {d}, * EXCLUDE (operating_day) FROM home_day {order}"))
+    _write(
+        out / "home" / "recent.json",
+        _columns(
+            con,
+            f"""SELECT {d}, * EXCLUDE (operating_day) FROM home_day
+                WHERE operating_day >= DATE '{recent_from}'
+                   OR (operating_day >= DATE '{win_from}' AND operating_day < DATE '{week_from}') {order}""",
+        ),
+    )
+    _write(
+        out / "home" / "weeks.json",
+        _columns(
+            con,
+            f"""SELECT {d.replace("operating_day", "date_trunc('week', operating_day)::DATE")}, line, band,
+                       {", ".join(f"sum({c})::BIGINT AS {c}" for c in value_cols)}
+                FROM home_day WHERE operating_day BETWEEN DATE '{week_from}' AND DATE '{week_to}'
+                GROUP BY ALL ORDER BY line, band, d""",
+        ),
+    )
+    home_meta = {"recent_from": str(recent_from), "weeks": [str(week_from), str(week_to)]}
 
     # direction names: the most common last stop of the scheduled trips (from the latest schedule that has the line)
     directions = {
@@ -158,38 +197,63 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
                GROUP BY ALL"""
         ).fetchall()
     }
-    with_data = {r[0] for r in con.sql("SELECT DISTINCT line FROM line_hour WHERE ev_measured > 0").fetchall()}
-    lines = []
-    for op, line in sorted(config.CITY_SCOPE, key=lambda k: _line_sort_key(k[1])):
-        lines.append(
-            {
-                "line": line,
-                "mode": _mode(op, line),
-                "has_data": line in with_data,
-                "directions": {str(d): directions[(line, d)] for d in (0, 1) if (line, d) in directions},
-                "stops": {str(d): seq for (ln, d), seq in sorted(sequences.items()) if ln == line},
-            }
-        )
-        con.execute(
-            f"""COPY (SELECT * EXCLUDE (operator_id, line) FROM line_hour WHERE line = '{line}' ORDER BY ALL)
-                TO '{out / "lines" / f"{line}.parquet"}' {copy}"""
-        )
-        con.execute(
-            f"""COPY (SELECT * EXCLUDE (operator_id, line) FROM sections WHERE line = '{line}' ORDER BY ALL)
-                TO '{out / "sections" / f"{line}.parquet"}' {copy}"""
-        )
-
-    stops = {
-        str(uic): {"name": name, "lat": round(lat, 5), "lon": round(lon, 5), "lines": stop_lines.get(uic, [])}
+    places = {
+        uic: {"name": name, "lat": round(lat, 5), "lon": round(lon, 5)}
         for uic, name, lat, lon in con.sql(
             """SELECT stop_uic, arg_max(stop_name, operating_day), avg(stop_lat), avg(stop_lon)
                FROM plan WHERE stop_lat IS NOT NULL GROUP BY stop_uic"""
         ).fetchall()
     }
+    with_data = {r[0] for r in con.sql("SELECT DISTINCT line FROM line_hour WHERE ev_measured > 0").fetchall()}
+    lines = []
+    for op, line in sorted(config.CITY_SCOPE, key=lambda k: _line_sort_key(k[1])):
+        entry = {
+            "line": line,
+            "mode": _mode(op, line),
+            "has_data": line in with_data,
+            "directions": {str(d): directions[(line, d)] for d in (0, 1) if (line, d) in directions},
+        }
+        lines.append(entry)
+        seqs = {str(d): seq for (ln, d), seq in sorted(sequences.items()) if ln == line}
+        hours = _columns(con, f"SELECT {d}, direction_id, hour, {', '.join(LINE_COLUMNS)} FROM line_hour "
+                              f"WHERE line = '{line}' ORDER BY ALL")  # fmt: skip
+        sections = _columns(con, f"SELECT {d}, direction_id, from_uic, to_uic, band, n, added_sum_s FROM sections "
+                                 f"WHERE line = '{line}' ORDER BY ALL")  # fmt: skip
+        used = (
+            {u for seq in seqs.values() for u in seq}
+            | set(sections.get("from_uic", []))
+            | set(sections.get("to_uic", []))
+        )
+        _write(
+            out / "lines" / f"{line}.json",
+            {
+                "hours": hours,
+                "sections": sections,
+                "sequences": seqs,
+                # the stops of this line, per direction, that have a stop page for it
+                "served": {
+                    d: sorted(
+                        str(u)
+                        for u, entries in stop_lines.items()
+                        for e in entries
+                        if e["line"] == line and d in e["directions"]
+                    )
+                    for d in ("0", "1")
+                },  # fmt: skip
+                "stops": {str(u): places[u] for u in sorted(used) if u in places},
+            },
+        )
+
+    stop_index = []
+    for uic, served in sorted(stop_lines.items(), key=lambda kv: places.get(kv[0], {}).get("name", "")):
+        name = places.get(uic, {}).get("name", str(uic))
+        stop_index.append([str(uic), name, [s["line"] for s in served]])
+        _write(out / "stops" / f"{uic}.json", {"name": name, "lines": served})
     meta = {
         "first_day": str(days[0]),
         "last_day": str(days[-1]),
         "missing_days": [str(d) for d in missing],
+        "home": home_meta,
         "generated_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
         "metrics": {
             "edges": metrics.EDGES,
@@ -203,44 +267,80 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
             "max_headway_s": metrics.MAX_HEADWAY_S,
         },
     }
-    for name, obj in (("meta", meta), ("lines", lines), ("stops", stops)):
-        (out / f"{name}.json").write_text(json.dumps(obj, ensure_ascii=False, indent=1))
+    for name, obj in (("meta", meta), ("lines", lines), ("stop-index", stop_index)):
+        _write(out / f"{name}.json", obj)
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
-    return {"days": len(days), "missing": len(missing), "lines": len(lines), "stops": len(stops), "bytes": size}
+    return {"days": len(days), "missing": len(missing), "lines": len(lines), "stops": len(stop_index), "bytes": size}
+
+
+SITE_BAND = (
+    "CASE WHEN band IN ('peak_am', 'peak_pm') THEN "
+    "CASE WHEN isodow(operating_day) <= 5 THEN 'peak' ELSE 'offpeak' END ELSE band END"
+)
+
+
+def _columns(con: duckdb.DuckDBPyConnection, sql: str) -> dict[str, list]:
+    """A query result stored by column: {column: [values]}."""
+    rel = con.sql(sql)
+    rows = rel.fetchall()
+    return {c: [r[i] for r in rows] for i, c in enumerate(rel.columns)}
+
+
+def _write(path: Path, obj) -> None:
+    path.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
 
 
 STOP_LINE_MIN_DAYS = 30  # a line "serves" a stop if it departed there on this many days of the period
 
 
-def _departures(con: duckdb.DuckDBPyConnection, files: list[Path], out: Path) -> dict[int, list[dict]]:
-    """Write departures/<stop>/<line>.parquet. Returns stop -> [{line, directions}] for the stops page."""
+# One character per day in a departures file: not scheduled, cancelled, no measured time, or the delay bucket.
+NOT_SCHEDULED, CANCELLED, UNKNOWN = ".", "x", "?"
+
+
+def _departures(con: duckdb.DuckDBPyConnection, files: list[Path], out: Path, first: dt.date) -> dict[int, list]:
+    """Write departures/<stop>/<line>.json. Returns stop -> [{line, directions}] for the stop pages.
+
+    File: {"slots": [[direction, minute, start, codes], ...]}: one slot per scheduled minute and direction; codes
+    has one character per day from day offset `start` on (see NOT_SCHEDULED etc.; a digit is the delay bucket).
+    Two departures at the same minute on one day (rare) make two slots.
+    """
     if not files:
         return {}
     con.execute(
         f"""CREATE TABLE dep AS SELECT * FROM read_parquet([{", ".join(f"'{p}'" for p in files)}])
-            WHERE line IN (SELECT line FROM (VALUES {", ".join(f"('{ln}')" for _, ln in config.CITY_SCOPE)}) v(line))"""
+            WHERE line IN (SELECT line FROM (VALUES {", ".join(f"('{ln}')" for _, ln in config.CITY_SCOPE)}) v(line))
+              AND direction_id IS NOT NULL"""
     )
     con.execute(
         f"""CREATE TABLE served AS
-            SELECT stop_uic, line,
-                   list(DISTINCT direction_id ORDER BY direction_id) FILTER (WHERE direction_id IS NOT NULL) AS dirs
+            SELECT stop_uic, line, list(DISTINCT direction_id ORDER BY direction_id) AS dirs
             FROM dep GROUP BY stop_uic, line HAVING count(DISTINCT operating_day) >= {STOP_LINE_MIN_DAYS}"""
     )
-    con.execute("CREATE TABLE dep_served AS SELECT * FROM dep SEMI JOIN served USING (stop_uic, line)")
-    served = con.sql("SELECT stop_uic, line, dirs FROM served").fetchall()
-    tmp = out / "_departures"
-    con.execute(
-        f"""COPY (SELECT stop_uic, line, operating_day, direction_id::TINYINT AS direction_id, minute, outcome, bucket
-                  FROM dep_served ORDER BY stop_uic, line, direction_id, minute, operating_day)
-            TO '{tmp}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (stop_uic, line))"""
-    )
-    for f in tmp.glob("stop_uic=*/line=*/*.parquet"):
-        stop, line = f.parent.parent.name.split("=", 1)[1], f.parent.name.split("=", 1)[1]
-        dest = out / "departures" / stop / f"{line}.parquet"
+    rows = con.sql(
+        f"""SELECT stop_uic, line, direction_id, minute, k,
+                   list((operating_day - DATE '{first}')::INTEGER ORDER BY operating_day) AS days,
+                   list(CASE outcome WHEN 'measured' THEN coalesce(bucket::VARCHAR, '{UNKNOWN}')
+                                     WHEN 'cancelled' THEN '{CANCELLED}' ELSE '{UNKNOWN}' END
+                        ORDER BY operating_day) AS codes
+            FROM (SELECT *, row_number() OVER (PARTITION BY stop_uic, line, direction_id, minute, operating_day) AS k
+                  FROM dep SEMI JOIN served USING (stop_uic, line))
+            GROUP BY ALL ORDER BY stop_uic, line, direction_id, minute, k"""
+    ).fetchall()
+    n_days = max((d for r in rows for d in r[5]), default=-1) + 1
+    files_out: dict[tuple, list] = {}
+    for stop, line, direction, minute, _k, day_list, codes in rows:
+        chars = [NOT_SCHEDULED] * n_days
+        for day, code in zip(day_list, codes, strict=True):
+            chars[day] = code
+        text = "".join(chars)
+        start = len(text) - len(text.lstrip(NOT_SCHEDULED))
+        files_out.setdefault((stop, line), []).append([direction, minute, start, text.strip(NOT_SCHEDULED)])
+    for (stop, line), slots in files_out.items():
+        dest = out / "departures" / str(stop) / f"{line}.json"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        f.replace(dest)
-    shutil.rmtree(tmp)
+        _write(dest, {"slots": slots})
     by_stop: dict[int, list[dict]] = {}
+    served = con.sql("SELECT stop_uic, line, dirs FROM served").fetchall()
     for stop, line, dirs in sorted(served, key=lambda r: (r[0], _line_sort_key(r[1]))):
         by_stop.setdefault(stop, []).append({"line": line, "directions": [str(d) for d in dirs]})
     return by_stop

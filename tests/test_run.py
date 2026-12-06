@@ -139,15 +139,27 @@ def test_site_data_from_a_processed_day(env, tmp_path, monkeypatch):
     lines = {line["line"]: line for line in json.loads((out / "lines.json").read_text())}
     assert lines["4"]["has_data"] and lines["4"]["mode"] == "tram"
     assert not lines["N1"]["has_data"] and lines["N1"]["mode"] == "night"
-    assert (out / "lines" / "4.parquet").exists() and (out / "sections" / "4.parquet").exists()
-    home = read_parquet(out / "line_day.parquet")
-    assert {r["line"] for r in home} >= {"4"}
-    assert sum(r["ev_sched"] for r in home) == sum(r["ev_sched"] for r in read_parquet(paths.aggregates(DEC1)[0]))
+    assert meta["home"] == {"recent_from": "2026-11-02", "weeks": ["2026-12-07", "2026-11-29"]}  # no whole week
+    line4 = json.loads((out / "lines" / "4.json").read_text())
+    assert set(line4) == {"hours", "sections", "sequences", "served", "stops"}
+    assert line4["sequences"]  # the usual stop sequence per direction
+    assert all(str(u) in line4["stops"] for seq in line4["sequences"].values() for u in seq)
+    # home files: site bands, by column, days as offsets from meta.first_day
+    home = json.loads((out / "home" / "days.json").read_text())
+    assert set(home["band"]) <= {"night", "peak", "offpeak"} and set(home["d"]) == {0}
+    assert sum(home["ev_sched"]) == sum(r["ev_sched"] for r in read_parquet(paths.aggregates(DEC1)[0]))
+    assert json.loads((out / "home" / "recent.json").read_text()) == home
+    assert json.loads((out / "home" / "weeks.json").read_text())["d"] == []
+    # Tuesday 1 Dec: rush-hour departures count as peak
+    assert "peak" in home["band"]
     # stop pages: one departures file per stop and line, and the lines serving each stop
-    stops = json.loads((out / "stops.json").read_text())
-    served = {(uic, entry["line"]) for uic, s in stops.items() for entry in s["lines"]}
-    assert served and all((out / "departures" / uic / f"{line}.parquet").exists() for uic, line in served)
-    assert lines["4"]["stops"]  # the usual stop sequence per direction
-    first = next(iter(sorted(served)))
-    deps = read_parquet(out / "departures" / first[0] / f"{first[1]}.parquet")
-    assert set(deps[0]) == {"operating_day", "direction_id", "minute", "outcome", "bucket"}
+    index = json.loads((out / "stop-index.json").read_text())
+    served = {(uic, line) for uic, _name, ls in index for line in ls}
+    assert served and all((out / "departures" / uic / f"{line}.json").exists() for uic, line in served)
+    for uic, name, ls in index:
+        stop = json.loads((out / "stops" / f"{uic}.json").read_text())
+        assert stop["name"] == name and [e["line"] for e in stop["lines"]] == ls
+    assert {u for u in line4["served"]["0"] + line4["served"]["1"]} <= {u for u, ln in served if ln == "4"}
+    first = sorted(served)[0]
+    slots = json.loads((out / "departures" / first[0] / f"{first[1]}.json").read_text())["slots"]
+    assert slots and all(len(s) == 4 and s[2] == 0 and len(s[3]) == 1 and s[3] in "x?012345" for s in slots)
