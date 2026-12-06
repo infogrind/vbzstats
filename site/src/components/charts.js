@@ -26,6 +26,22 @@ const spanOf = (points) => (points.length ? (Math.max(...points.map((d) => +d.da
 
 export const colors = () => PALETTE[dark() ? "dark" : "light"];
 
+// Screen readers: one image with a short summary per chart. Plot labels its <g> groups with aria-label,
+// which is not allowed on an element without a role; the numbers are in the page text and tooltips anyway.
+function labelled(chart, label) {
+  for (const el of chart.querySelectorAll("g[aria-label]")) el.removeAttribute("aria-label");
+  chart.setAttribute("role", "img");
+  chart.setAttribute("aria-label", label);
+  return chart;
+}
+
+// "low–high" of the finite values, for chart summaries
+function range(values, format) {
+  const v = values.filter((x) => x != null && isFinite(x));
+  return v.length ? `${format(Math.min(...v))}–${format(Math.max(...v))}` : "";
+}
+const summary = (title, values, format) => [title, range(values, format)].filter(Boolean).join(": ");
+
 // One stacked bar: early | on time | late | very late, with labels underneath (plain HTML).
 export function distributionBar(f, preset) {
   const c = colors();
@@ -53,7 +69,7 @@ export function distributionBar(f, preset) {
 // Tiny trend line for the ranking table; y domain shared across lines so they compare.
 export function sparkline(points, domain) {
   if (points.length < 2) return html`<span class="muted">–</span>`;
-  return Plot.plot({
+  const chart = Plot.plot({
     width: 110,
     height: 26,
     margin: 2,
@@ -65,12 +81,16 @@ export function sparkline(points, domain) {
       Plot.dot(points.slice(-1), {x: "date", y: "value", r: 2, fill: colors().onTime})
     ]
   });
+  // decoration: the row already gives the figures
+  for (const el of chart.querySelectorAll("g[aria-label]")) el.removeAttribute("aria-label");
+  chart.setAttribute("aria-hidden", "true");
+  return chart;
 }
 
 // Share on time per day: faint dots for single days, a 7-day average line (or weekly values for long spans).
 export function trendChart(points, {width, weekly = false}) {
   const c = colors();
-  return Plot.plot({
+  return labelled(Plot.plot({
     width,
     height: 220,
     marginLeft: 44,
@@ -92,12 +112,12 @@ export function trendChart(points, {width, weekly = false}) {
         })
       )
     ]
-  });
+  }), summary(t.cityTrend, points.map((d) => d.value), (d) => pct(d)));
 }
 
 // Weekly share of cancelled trips.
 export function cancellationBars(points, {width}) {
-  return Plot.plot({
+  return labelled(Plot.plot({
     width,
     height: 160,
     marginLeft: 44,
@@ -108,7 +128,7 @@ export function cancellationBars(points, {width}) {
       Plot.ruleY([0]),
       Plot.tip(points, Plot.pointerX({x: "date", y: "value", title: (d) => `${t.weekOf(d.label)}\n${t.cancelled}: ${pct(d.value, 1)}`}))
     ]
-  });
+  }), summary(t.cancellationsTitle, points.map((d) => d.value), (d) => pct(d, 1)));
 }
 
 // Hour x weekday grid of the share on time.
@@ -116,7 +136,7 @@ export function heatmap(cells, {width}) {
   const c = colors();
   const hours = [...new Set(cells.map((d) => d.hour))].sort((a, b) => a - b);
   const label = (h) => String(h % 24).padStart(2, "0") + (h >= 24 ? "⁺¹" : "");
-  return Plot.plot({
+  return labelled(Plot.plot({
     width,
     height: 230,
     marginLeft: 40,
@@ -134,14 +154,14 @@ export function heatmap(cells, {width}) {
         title: (d) => `${t.weekdays[d.weekday]} ${label(d.hour)}:00–${label(d.hour + 1)}:00\n${t.onTime}: ${pct(d.value, 1)}\n${t.measured}: ${num(d.measured)}`
       })
     ]
-  });
+  }), summary(t.heatmapTitle, cells.map((d) => d.value), (d) => pct(d)));
 }
 
 // Average scheduled running time per week and direction.
 export function runtimeChart(points, directionNames, {width}) {
   const c = colors();
   const names = Object.values(directionNames).map((n) => t.towards(n));
-  return Plot.plot({
+  return labelled(Plot.plot({
     width,
     height: 200,
     marginLeft: 44,
@@ -156,7 +176,7 @@ export function runtimeChart(points, directionNames, {width}) {
         title: (d) => `${d.label}\n${d.name}: ${d.minutes.toFixed(1)} ${t.minutes}` + (d.partial ? `\n${t.partialRoute(d.share)}` : "")
       })) // prettier-ignore
     ]
-  });
+  }), summary(t.runtimeTitle, points.map((d) => d.minutes), (d) => `${num(Math.round(d))} ${t.minutes}`));
 }
 
 // The line on a plain map: each section coloured by the delay added there, stops as dots.
@@ -165,7 +185,7 @@ export function lineMap(sections, stops, {width, extent}) {
   const points = stops.map((s) => [s.lon, s.lat]);
   const m = Math.max(15, extent);
   const terminals = stops.filter((s) => s.terminal);
-  return Plot.plot({
+  return labelled(Plot.plot({
     width,
     height: Math.min(520, Math.max(300, width * 0.75)),
     projection: {type: "mercator", domain: {type: "MultiPoint", coordinates: points}, inset: 40},
@@ -188,7 +208,7 @@ export function lineMap(sections, stops, {width, extent}) {
       Plot.dot(stops, {x: "lon", y: "lat", r: 2.5, fill: "var(--theme-background)", stroke: c.ink, strokeWidth: 1, tip: true, title: "name"}),
       Plot.text(terminals, {x: "lon", y: "lat", text: "name", dy: -10, fontSize: 11, fill: c.ink, stroke: "var(--theme-background)", strokeWidth: 3})
     ]
-  });
+  }), t.mapTitle);
 }
 
 export {seconds};
@@ -200,7 +220,7 @@ export function departuresChart(slots, {width, highlight}) {
   // the highlighted window, cut to the hours the line runs so it never stretches the axis
   const first = slots[0]?.minute ?? 0, last = slots[slots.length - 1]?.minute ?? 0;
   const [lo, hi] = [Math.max(highlight[0], first - 15), Math.min(highlight[1], last + 15)];
-  return Plot.plot({
+  return labelled(Plot.plot({
     width,
     height: 220,
     marginLeft: 44,
@@ -218,7 +238,7 @@ export function departuresChart(slots, {width, highlight}) {
         title: (d) => t.departureTip(label(d.minute), d)
       })
     ]
-  });
+  }), summary(t.onTime, slots.map((d) => d.share), (d) => pct(d)));
 }
 
 function hourTicks(slots, step) {

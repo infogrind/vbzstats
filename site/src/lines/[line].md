@@ -76,10 +76,10 @@ const weekly = spanDays(from, to) > 45;
 <div class="verdict">${f.measured ? t.lineVerdict(f, t.periodLabel(period, from, to)) : t.noMeasurements}</div>
 
 <div class="grid grid-cols-4 tiles">
-  <div class="card tile"><h3>${t.onTime}</h3><div class="big">${pct(f.onTime)}</div><p>${t.onTimeExplain(f, preset)}</p></div>
-  <div class="card tile"><h3>${t.veryLate}</h3><div class="big">${pct(f.veryLate, 1)}</div><p>${t.veryLateExplain(f)}</p></div>
-  <div class="card tile"><h3>${t.cancelled}</h3><div class="big">${pct(f.cancelled, 1)}</div><p>${t.cancelledExplain(f)}</p></div>
-  <div class="card tile"><h3>${t.extraWait}</h3><div class="big">${seconds(f.ewt)}</div><p>${t.ewtExplain(f)}</p></div>
+  <div class="card tile"><h2>${t.onTime}</h2><div class="big">${pct(f.onTime)}</div><p>${t.onTimeExplain(f, preset)}</p></div>
+  <div class="card tile"><h2>${t.veryLate}</h2><div class="big">${pct(f.veryLate, 1)}</div><p>${t.veryLateExplain(f)}</p></div>
+  <div class="card tile"><h2>${t.cancelled}</h2><div class="big">${pct(f.cancelled, 1)}</div><p>${t.cancelledExplain(f)}</p></div>
+  <div class="card tile"><h2>${t.extraWait}</h2><div class="big">${seconds(f.ewt)}</div><p>${t.ewtExplain(f)}</p></div>
 </div>
 
 <div class="card">

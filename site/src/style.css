@@ -68,7 +68,7 @@ html[lang="en"] [data-lang="de"] {
   margin: 1.5rem 0 1rem;
 }
 
-.tiles .tile h3 {
+.tiles .tile h2 {
   margin: 0;
   font-size: 0.9rem;
   color: var(--theme-foreground-muted);
@@ -206,4 +206,33 @@ html[lang="en"] [data-lang="de"] {
 }
 .stop-search li {
   margin: 0.15rem 0;
+}
+
+/* accessibility: contrast of secondary text at least 4.5:1 (WCAG AA) in both themes */
+@media (prefers-color-scheme: light) {
+  :root {
+    --theme-foreground-muted: #5c5f63;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --theme-foreground-muted: #a3a39e;
+  }
+  #observablehq-main input,
+  #observablehq-main select {
+    color: var(--theme-foreground);
+    background: var(--theme-background-alt);
+  }
+  input::placeholder {
+    color: var(--theme-foreground-muted);
+  }
+}
+#observablehq-footer {
+  color: var(--theme-foreground-muted);
+}
+/* links in running text are underlined, not told apart by colour alone */
+#observablehq-main p a:not(.badge),
+#observablehq-main li a:not(.badge),
+#observablehq-footer a {
+  text-decoration: underline;
 }

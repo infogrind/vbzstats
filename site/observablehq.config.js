@@ -42,6 +42,8 @@ export default {
     if (!langs.includes(lang)) lang = (navigator.languages || [navigator.language]).map((l) => l.slice(0, 2).toLowerCase()).find((l) => langs.includes(l)) || "de";
   }
   document.documentElement.lang = lang;
+  // allow zooming (the default template sets maximum-scale=1)
+  document.querySelector('meta[name="viewport"]')?.setAttribute("content", "width=device-width, initial-scale=1");
 })();</script>`,
   // relative links, so the site works under any base path (e.g. GitHub Pages' /vbzstats/); both languages, one shown
   header: ({path}) => {
