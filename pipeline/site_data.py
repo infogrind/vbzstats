@@ -67,6 +67,11 @@ def _fetch(url: str, dest: Path, refresh: bool) -> Path | None:
         raise
 
 
+# The aggregate tables the site reads. A day counts as missing if a required one is missing; the others fill in
+# where they exist (a table added later is published for old days only once they are processed again).
+SITE_TABLES = {"line_hour": True, "sections": True, "departures": False, "runtimes": False}
+
+
 def fetch_aggregates(days: list[dt.date], root: Path, repo: str = REPO) -> tuple[dict[str, list[Path]], list]:
     """Aggregate files of the days, by table. Returns (files by table, days with no aggregates)."""
     paths = Paths(root)
@@ -74,17 +79,22 @@ def fetch_aggregates(days: list[dt.date], root: Path, repo: str = REPO) -> tuple
     for day in days:
         refresh = day >= days[-1] - dt.timedelta(days=REFRESH_DAYS)
         for table, path in zip(aggregate.TABLES, paths.aggregates(day), strict=True):
-            url = ASSET_URL.format(repo=repo, tag=agg_release(day), name=path.name)
-            jobs.append((day, table, url, path, refresh))
+            if table in SITE_TABLES:
+                url = ASSET_URL.format(repo=repo, tag=agg_release(day), name=path.name)
+                jobs.append((day, table, url, path, refresh))
     with ThreadPoolExecutor(16) as pool:
         got = list(pool.map(lambda j: _fetch(j[2], j[3], j[4]), jobs))
-    files: dict[str, list[Path]] = {t: [] for t in aggregate.TABLES}
+    files: dict[str, list[Path]] = {t: [] for t in SITE_TABLES}
     missing = set()
     for (day, table, *_), path in zip(jobs, got, strict=True):
-        if path is None:
-            missing.add(day)
-        else:
+        if path is not None:
             files[table].append(path)
+        elif SITE_TABLES[table]:
+            missing.add(day)
+    # an optional table counts only for days that are not missing
+    for table, required in SITE_TABLES.items():
+        if not required:
+            files[table] = [p for p in files[table] if not any(str(d) in p.name for d in missing)]
     return files, sorted(missing)
 
 
@@ -122,6 +132,22 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
     lst = lambda ps: "[" + ", ".join(f"'{p}'" for p in ps) + "]"  # noqa: E731
     con.execute(f"CREATE VIEW line_hour AS SELECT * FROM read_parquet({lst(files['line_hour'])})")
     con.execute(f"CREATE VIEW sections AS SELECT * FROM read_parquet({lst(files['sections'])})")
+    runtime_files = files.get("runtimes") or []
+    con.execute(
+        f"CREATE VIEW runtimes AS SELECT * FROM read_parquet({lst(runtime_files)})"
+        if runtime_files
+        else "CREATE VIEW runtimes AS SELECT NULL::DATE AS operating_day, NULL::VARCHAR AS line, NULL::INTEGER AS "
+        "direction_id, NULL::VARCHAR AS band, NULL::BIGINT AS first_uic, NULL::BIGINT AS last_uic, "
+        "NULL::INTEGER AS runtime_n, NULL::BIGINT AS runtime_sum_s WHERE false"
+    )
+    # each line's regular route per direction: the first -> last stop with the most scheduled trips in the period
+    con.execute(
+        """CREATE TABLE route AS
+           SELECT line, direction_id, arg_max(first_uic, n) AS first_uic, arg_max(last_uic, n) AS last_uic
+           FROM (SELECT line, direction_id, first_uic, last_uic, sum(runtime_n) AS n FROM runtimes
+                 WHERE direction_id IS NOT NULL GROUP BY ALL)
+           GROUP BY ALL"""
+    )
     con.execute(f"CREATE VIEW plan AS SELECT * FROM read_parquet({lst(plans)}, union_by_name = true)")
 
     if out.exists():
@@ -219,8 +245,22 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
                               f"WHERE line = '{line}' ORDER BY ALL")  # fmt: skip
         sections = _columns(con, f"SELECT {d}, direction_id, from_uic, to_uic, band, n, added_sum_s FROM sections "
                                  f"WHERE line = '{line}' ORDER BY ALL")  # fmt: skip
+        routes = {
+            str(dr): [a, b]
+            for dr, a, b in con.sql(
+                f"SELECT direction_id, first_uic, last_uic FROM route WHERE line = '{line}'"
+            ).fetchall()
+        }
+        runtimes = _columns(
+            con,
+            f"""SELECT {d}, direction_id, band, sum(runtime_n)::INTEGER AS runtime_n,
+                       sum(runtime_sum_s)::BIGINT AS runtime_sum_s
+                FROM runtimes SEMI JOIN route USING (line, direction_id, first_uic, last_uic)
+                WHERE line = '{line}' GROUP BY ALL ORDER BY ALL""",
+        )
         used = (
-            {u for seq in seqs.values() for u in seq}
+            {u for r in routes.values() for u in r}
+            | {u for seq in seqs.values() for u in seq}
             | set(sections.get("from_uic", []))
             | set(sections.get("to_uic", []))
         )
@@ -230,6 +270,9 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
                 "hours": hours,
                 "sections": sections,
                 "sequences": seqs,
+                # the scheduled running time on the regular route only (route: [first, last stop] per direction)
+                "routes": routes,
+                "runtimes": runtimes,
                 # the stops of this line, per direction, that have a stop page for it
                 "served": {
                     d: sorted(

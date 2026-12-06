@@ -147,7 +147,11 @@ export function runtimeChart(points, directionNames, {width}) {
     color: {domain: names, range: c.series, legend: true},
     marks: [
       Plot.lineY(points, {x: "date", y: "minutes", stroke: "name", strokeWidth: 2}),
-      Plot.tip(points, Plot.pointerX({x: "date", y: "minutes", stroke: "name", title: (d) => `${d.label}\n${d.name}: ${d.minutes.toFixed(1)} ${t.minutes}`}))
+      Plot.dot(points.filter((d) => d.partial && !isNaN(d.minutes)), {x: "date", y: "minutes", stroke: "name", fill: "var(--theme-background)", r: 3.5, strokeWidth: 1.5}),
+      Plot.tip(points.filter((d) => !isNaN(d.minutes)), Plot.pointerX({
+        x: "date", y: "minutes", stroke: "name",
+        title: (d) => `${d.label}\n${d.name}: ${d.minutes.toFixed(1)} ${t.minutes}` + (d.partial ? `\n${t.partialRoute(d.share)}` : "")
+      })) // prettier-ignore
     ]
   });
 }

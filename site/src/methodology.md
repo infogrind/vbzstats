@@ -120,6 +120,11 @@ Each line page also shows the **scheduled** time from the first to the last stop
 slack to the timetable: punctuality then improves without the trams or buses getting any faster. We show it so that
 this is visible.
 
+To compare like with like, we follow one route per direction: the one from first to last stop that most trips ran
+in the past year. Shorter trips (to or from the depot, or when a line is split during construction) are left out,
+because they would make the average drop although the timetable did not get faster. Weeks in which fewer than
+8 in 10 trips ran the whole route are marked with a hollow dot; weeks in which none did are a gap in the line.
+
 ## Your departure from a stop
 
 Each stop has a page per line and direction that answers: *"How often was my tram at around this time on time?"*

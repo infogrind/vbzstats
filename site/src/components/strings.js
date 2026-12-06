@@ -82,8 +82,13 @@ export const t = {
   heatmapNote: "Share of departures on time. Empty cells: fewer than 30 measured departures.",
   cancellationsTitle: "Cancelled trips, week by week",
   runtimeTitle: "Scheduled running time",
-  runtimeNote:
-    "Average scheduled time from the first to the last stop, week by week. If this creeps up, the timetable is being padded: punctuality may improve while the trip gets slower.",
+  runtimeNote: (routes) =>
+    `Average scheduled time for the whole route (${routes.map(([a, b]) => `${a} → ${b}`).join("; ")}), week by week. ` +
+    "If this creeps up, the timetable is being padded: punctuality may improve while the trip gets slower. " +
+    "Hollow dots: weeks in which fewer than 8 in 10 trips ran the whole route (construction, diversions, split service); gaps: none did.",
+  noRuntime: "No trip ran the whole route in this period.",
+  weekOf: (day) => `Week of ${day}`,
+  partialRoute: (share) => `Only ${Math.round(share * 100)}% of trips ran the whole route this week`,
   noDataLine:
     "VBZ publishes no real-time data for this line, so we cannot measure it. Its scheduled trips are counted in the coverage figures.",
   nightNote:

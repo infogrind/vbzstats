@@ -155,9 +155,18 @@ const points = seriesBy(rows, (r) => (weekly ? weekStart(r.day) : r.day), M, pre
 const weeks = seriesBy(rows, (r) => weekStart(r.day), M, preset)
   .filter(([, g]) => g.cancelled != null)
   .map(([k, g]) => ({date: new Date(k), label: k, value: g.cancelled}));
-const runtime = d3.rollups(hourly.filter((r) => inPeriod(r) && inBand(band)(r) && r.runtime_n > 0), (v) => d3.sum(v, (r) => r.runtime_sum_s) / d3.sum(v, (r) => r.runtime_n) / 60, (r) => weekStart(r.day), (r) => r.direction_id)
-  .flatMap(([week, ds]) => ds.filter(([d]) => line.directions[d]).map(([d, minutes]) => ({date: new Date(week), label: `Week of ${week}`, name: t.towards(line.directions[d]), minutes})))
+// scheduled running time on the regular route only; weeks where many trips ran a shorter or other route are marked
+const FULL_ROUTE_SHARE = 0.8;
+const routeRows = fromColumns(lineFile.runtimes, meta.first_day).filter((r) => inPeriod(r) && inBand(band)(r));
+const allTrips = d3.rollup(hourly.filter((r) => inPeriod(r) && inBand(band)(r)), (v) => d3.sum(v, (r) => r.runtime_n), (r) => weekStart(r.day), (r) => String(r.direction_id));
+const onRoute = d3.rollup(routeRows, (v) => ({n: d3.sum(v, (r) => r.runtime_n), s: d3.sum(v, (r) => r.runtime_sum_s)}), (r) => weekStart(r.day), (r) => String(r.direction_id));
+const runtime = [...allTrips]
+  .flatMap(([week, byDir]) => [...byDir].filter(([d, n]) => line.directions[d] && lineFile.routes[d] && n > 0).map(([d, n]) => {
+    const r = onRoute.get(week)?.get(d);
+    return {date: new Date(week), label: t.weekOf(week), name: t.towards(line.directions[d]), minutes: r?.n ? r.s / r.n / 60 : NaN, share: (r?.n ?? 0) / n, partial: (r?.n ?? 0) / n < FULL_ROUTE_SHARE};
+  }))
   .sort((a, b) => a.date - b.date);
+const routeNames = Object.fromEntries(Object.entries(lineFile.routes).map(([d, [a, b]]) => [d, [lineFile.stops[a]?.name ?? a, lineFile.stops[b]?.name ?? b]]));
 ```
 
 <div class="card">
@@ -173,8 +182,8 @@ const runtime = d3.rollups(hourly.filter((r) => inPeriod(r) && inBand(band)(r) &
 
 <div class="card">
   <h3>${t.runtimeTitle}</h3>
-  <p class="muted small">${t.runtimeNote}</p>
-  ${resize((width) => runtimeChart(runtime, line.directions, {width}))}
+  <p class="muted small">${t.runtimeNote(Object.values(routeNames))}</p>
+  ${runtime.some((d) => !isNaN(d.minutes)) ? resize((width) => runtimeChart(runtime, line.directions, {width})) : html`<p class="muted">${t.noRuntime}</p>`}
 </div>
 
 ## ${t.stopsOfLine}
