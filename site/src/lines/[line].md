@@ -5,7 +5,7 @@ title: Line
 ```js
 import {t} from "../components/strings.js";
 import {pct, seconds, signedSeconds} from "../components/format.js";
-import {rowsOf, sum, figures, inBand, seriesBy, weekStart, weekdayIndex} from "../components/metrics.js";
+import {fromColumns, sum, figures, inBand, seriesBy, weekStart, weekdayIndex} from "../components/metrics.js";
 import {param, dateParam, syncUrl, query, periodRange, spanDays, DEFAULTS} from "../components/state.js";
 import {distributionBar, trendChart, cancellationBars, heatmap, runtimeChart, lineMap} from "../components/charts.js";
 ```
@@ -13,12 +13,13 @@ import {distributionBar, trendChart, cancellationBars, heatmap, runtimeChart, li
 ```js
 const meta = await FileAttachment("../data/meta.json").json();
 const lines = await FileAttachment("../data/lines.json").json();
-const stopsById = await FileAttachment("../data/stops.json").json();
-const hourly = rowsOf(await FileAttachment(`../data/lines/${observable.params.line}.parquet`).parquet());
-const sectionRows = rowsOf(await FileAttachment(`../data/sections/${observable.params.line}.parquet`).parquet());
+const lineFile = await FileAttachment(`../data/lines/${observable.params.line}.json`).json();
+const stopsById = lineFile.stops;
+const hourly = fromColumns(lineFile.hours, meta.first_day);
+const sectionRows = fromColumns(lineFile.sections, meta.first_day);
 const line = lines.find((l) => l.line === observable.params.line);
 const M = meta.metrics;
-// line_hour rows carry an hour; give them the band the site filters on
+// line_hour rows carry an hour; give them the pipeline's band (metrics.band_sql), which inBand maps to site bands
 const bandOf = (h) => (h < 5 || h >= 24 ? "night" : h >= 6 && h < 9 ? "peak_am" : h >= 16 && h < 19 ? "peak_pm" : "offpeak");
 for (const r of hourly) r.band = bandOf(r.hour);
 document.title = `${t.lineTitle(line)} – VBZ reliability`;
@@ -179,11 +180,11 @@ const runtime = d3.rollups(hourly.filter((r) => inPeriod(r) && inBand(band)(r) &
 ## ${t.stopsOfLine}
 
 ```js
-display(html`<div class="grid grid-cols-2">${Object.entries(line.stops).filter(([d]) => line.directions[d]).map(([d, seq]) => html`<div class="card">
+display(html`<div class="grid grid-cols-2">${Object.entries(lineFile.sequences).filter(([d]) => line.directions[d]).map(([d, seq]) => html`<div class="card">
   <h3>${t.towards(line.directions[d])}</h3>
   <ol class="small">${seq.map((uic) => {
     const s = stopsById[uic];
-    const served = s?.lines.some((l) => l.line === line.line && l.directions.includes(d));
+    const served = s && lineFile.served[d].includes(String(uic));
     return html`<li>${served ? html`<a href=${`../stops/${uic}/${encodeURIComponent(line.line)}${query({period, th, dir: d}, DEFAULTS)}`}>${s.name}</a>` : s?.name ?? uic}</li>`;
   })}</ol>
 </div>`)}</div>`);

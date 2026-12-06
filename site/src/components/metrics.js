@@ -2,21 +2,50 @@
 // pipeline writes from metrics.py, so thresholds and histogram edges have one source.
 // Rule: sum the stored counts first, divide last.
 
-export function rowsOf(table) {
-  const cols = table.schema.fields.map((f) => f.name);
-  return Array.from(table, (r) => {
+// Site data files store tables by column ({column: [values]}) and days as offsets from meta.first_day (field d).
+export function fromColumns(cols, firstDay) {
+  const names = Object.keys(cols);
+  const n = names.length ? cols[names[0]].length : 0;
+  const rows = new Array(n);
+  for (let i = 0; i < n; i++) {
     const o = {};
-    for (const c of cols) {
-      const v = r[c];
-      o[c] = typeof v === "bigint" ? Number(v) : v;
-    }
-    if (o.operating_day != null) o.day = isoDay(o.operating_day);
-    return o;
-  });
+    for (const c of names) o[c] = cols[c][i];
+    if (o.d != null) o.day = dayAt(firstDay, o.d);
+    rows[i] = o;
+  }
+  return rows;
 }
 
-export function isoDay(v) {
-  return (v instanceof Date ? v : new Date(Number(v))).toISOString().slice(0, 10);
+const dayCache = new Map();
+export function dayAt(firstDay, offset) {
+  const key = firstDay + offset;
+  let day = dayCache.get(key);
+  if (!day) dayCache.set(key, (day = addDays(firstDay, offset)));
+  return day;
+}
+
+export function addDays(day, n) {
+  const d = new Date(day + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+// A departures file ({slots: [[direction, minute, start, codes]]}, one code per day from offset start on) as
+// rows {direction_id, minute, day, outcome, bucket}. Codes: "." not scheduled, "x" cancelled, "?" no measured
+// time, a digit: the delay bucket of the measured departure.
+export function departureRows(file, firstDay) {
+  const rows = [];
+  for (const [direction_id, minute, start, codes] of file.slots) {
+    for (let i = 0; i < codes.length; i++) {
+      const c = codes[i];
+      if (c === ".") continue;
+      const day = dayAt(firstDay, start + i);
+      if (c === "x") rows.push({direction_id, minute, day, outcome: "cancelled", bucket: null});
+      else if (c === "?") rows.push({direction_id, minute, day, outcome: "unknown", bucket: null});
+      else rows.push({direction_id, minute, day, outcome: "measured", bucket: c.charCodeAt(0) - 48});
+    }
+  }
+  return rows;
 }
 
 const SUMMED = [
@@ -66,13 +95,16 @@ export function figures(s, M, preset) {
   };
 }
 
-// Time bands of the site: rush hours are weekday-only (the pipeline stores peak bands for every day).
+// Time bands of the site: rush hours are weekday-only. The home files already carry site bands (night, peak,
+// offpeak); hourly rows carry the pipeline's bands (night, peak_am, peak_pm, offpeak, for every day).
+export function siteBand(r) {
+  if (r.band === "peak_am" || r.band === "peak_pm") return isWeekday(r.day) ? "peak" : "offpeak";
+  return r.band;
+}
+
 export function inBand(band) {
   if (band === "all") return () => true;
-  if (band === "night") return (r) => r.band === "night";
-  const peak = (r) => (r.band === "peak_am" || r.band === "peak_pm") && isWeekday(r.day);
-  if (band === "peak") return peak;
-  return (r) => r.band !== "night" && !peak(r);
+  return (r) => siteBand(r) === band;
 }
 
 export function isWeekday(day) {

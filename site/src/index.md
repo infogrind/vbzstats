@@ -5,7 +5,7 @@ title: How reliable is VBZ?
 ```js
 import {t} from "./components/strings.js";
 import {pct, seconds} from "./components/format.js";
-import {rowsOf, sum, figures, inBand, seriesBy, weekStart} from "./components/metrics.js";
+import {fromColumns, sum, figures, inBand, seriesBy, weekStart} from "./components/metrics.js";
 import {param, dateParam, syncUrl, query, periodRange, spanDays, DEFAULTS} from "./components/state.js";
 import {distributionBar, sparkline, trendChart} from "./components/charts.js";
 ```
@@ -13,8 +13,16 @@ import {distributionBar, sparkline, trendChart} from "./components/charts.js";
 ```js
 const meta = await FileAttachment("data/meta.json").json();
 const lines = await FileAttachment("data/lines.json").json();
-const lineDay = rowsOf(await FileAttachment("data/line_day.parquet").parquet());
 const M = meta.metrics;
+// The last 30 days by day, and the 12-month view by whole week (plus the days at its edges); the full year by
+// day only for a custom period. See pipeline/site_data.py.
+const recent = fromColumns(await FileAttachment("data/home/recent.json").json(), meta.first_day);
+const loadWeeks = once(async () => fromColumns(await FileAttachment("data/home/weeks.json").json(), meta.first_day));
+const loadDays = once(async () => fromColumns(await FileAttachment("data/home/days.json").json(), meta.first_day));
+function once(f) {
+  let p;
+  return () => (p ??= f());
+}
 ```
 
 # ${t.siteTitle}
@@ -22,23 +30,18 @@ const M = meta.metrics;
 <p class="lead">${t.siteIntro}</p>
 
 ```js
-const stopsAll = await FileAttachment("data/stops.json").json();
+const stopIndex = await FileAttachment("data/stop-index.json").json();
 const norm = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-const stopList = Object.entries(stopsAll)
-  .filter(([, s]) => s.lines.length)
-  .map(([uic, s]) => ({uic, name: s.name, lines: s.lines, key: norm(s.name)}))
-  .sort((a, b) => a.name.localeCompare(b.name));
+const stopList = stopIndex.map(([uic, name, lines]) => ({uic, name, lines, key: norm(name)}));
 const stopQuery = view(Inputs.text({label: t.findStop, placeholder: t.stopPlaceholder, type: "search", width: 320}));
 ```
 
 ```js
 const words = norm(stopQuery).split(/\s+/).filter(Boolean);
 const found = words.length ? stopList.filter((s) => words.every((w) => s.key.includes(w))).slice(0, 12) : [];
-display(words.length
-  ? html`<div class="stop-search">${found.length
-      ? html`<ul>${found.map((s) => html`<li><a href=${`./stops/${s.uic}/`}>${s.name}</a> <span class="muted small">${s.lines.map((l) => l.line).join(" · ")}</span></li>`)}</ul>`
-      : html`<p class="muted">${t.noStopFound}</p>`}</div>`
-  : html``);
+if (words.length) display(html`<div class="stop-search">${found.length
+      ? html`<ul>${found.map((s) => html`<li><a href=${`./stops/${s.uic}/`}>${s.name}</a> <span class="muted small">${s.lines.join(" · ")}</span></li>`)}</ul>`
+      : html`<p class="muted">${t.noStopFound}</p>`}</div>`);
 ```
 
 ```js
@@ -65,7 +68,12 @@ const [from, to] = periodRange(period, meta, custom?.from || null, custom?.to ||
 const preset = {...M.presets[th], name: th};
 const state = {period, from: period === "custom" ? from : null, to: period === "custom" ? to : null, band, th};
 syncUrl({...state, mode, sort}, DEFAULTS);
-const rows = lineDay.filter((r) => r.day >= from && r.day <= to).filter(inBand(band));
+const [weeksFrom, weeksTo] = meta.home.weeks;
+const source =
+  period === "custom" ? await loadDays()
+  : period === "12m" ? [...(await loadWeeks()), ...recent.filter((r) => r.day < weeksFrom || r.day > weeksTo)]
+  : recent;
+const rows = source.filter((r) => r.day >= from && r.day <= to).filter(inBand(band));
 const city = figures(sum(rows, M.buckets), M, preset);
 const weekly = spanDays(from, to) > 45;
 ```

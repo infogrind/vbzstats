@@ -7,11 +7,11 @@ function dynamicPaths() {
   try {
     const read = (f) => JSON.parse(readFileSync(new URL(`./src/data/${f}`, import.meta.url), "utf-8"));
     const lines = read("lines.json").map((l) => `/lines/${l.line}`);
-    const stops = Object.entries(read("stops.json")).filter(([, s]) => s.lines.length);
+    const stops = read("stop-index.json"); // [uic, name, [lines]]
     return [
       ...lines,
       ...stops.map(([uic]) => `/stops/${uic}/`),
-      ...stops.flatMap(([uic, s]) => s.lines.map((l) => `/stops/${uic}/${l.line}`))
+      ...stops.flatMap(([uic, , ls]) => ls.map((l) => `/stops/${uic}/${l}`))
     ];
   } catch {
     console.warn("src/data/ not found: run `uv run python -m pipeline site-data` first");

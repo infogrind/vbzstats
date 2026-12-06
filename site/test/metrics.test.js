@@ -1,7 +1,7 @@
 // The browser formulas must give the same answers as pipeline/metrics.py (same cases as tests/test_metrics.py).
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {figures, inBand, weekStart, departureSlots, dayType, clock} from "../src/components/metrics.js";
+import {figures, inBand, weekStart, departureSlots, dayType, clock, fromColumns, departureRows, siteBand} from "../src/components/metrics.js";
 import {shareOf} from "../src/components/format.js";
 
 const M = {
@@ -81,4 +81,23 @@ test("day types and clock times after midnight", () => {
   assert.equal(dayType("2026-12-06"), "sunday");
   assert.equal(clock(476), "07:56");
   assert.equal(clock(1470), "00:30");
+});
+
+test("site data files: columns to rows, day offsets, departure codes", () => {
+  const rows = fromColumns({d: [0, 31], line: ["4", "7"]}, "2026-11-30");
+  assert.deepEqual(rows, [{d: 0, line: "4", day: "2026-11-30"}, {d: 31, line: "7", day: "2026-12-31"}]);
+  assert.deepEqual(fromColumns({}, "2026-11-30"), []);
+  const deps = departureRows({slots: [[1, 480, 2, "3.x?"]]}, "2026-11-30");
+  assert.deepEqual(deps, [
+    {direction_id: 1, minute: 480, day: "2026-12-02", outcome: "measured", bucket: 3},
+    {direction_id: 1, minute: 480, day: "2026-12-04", outcome: "cancelled", bucket: null},
+    {direction_id: 1, minute: 480, day: "2026-12-05", outcome: "unknown", bucket: null}
+  ]);
+});
+
+test("site bands: hourly rows map peak hours to peak on weekdays only; home rows already carry site bands", () => {
+  assert.equal(siteBand({band: "peak_am", day: "2026-12-04"}), "peak"); // Friday
+  assert.equal(siteBand({band: "peak_pm", day: "2026-12-05"}), "offpeak"); // Saturday
+  assert.equal(siteBand({band: "peak", day: "2026-12-05"}), "peak");
+  assert.equal(siteBand({band: "night", day: "2026-12-04"}), "night");
 });

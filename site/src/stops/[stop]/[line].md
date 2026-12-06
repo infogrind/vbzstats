@@ -5,7 +5,7 @@ title: Line at stop
 ```js
 import {t} from "../../components/strings.js";
 import {pct} from "../../components/format.js";
-import {rowsOf, departureSlots, dayType, DAY_TYPES, clock} from "../../components/metrics.js";
+import {departureRows, departureSlots, dayType, DAY_TYPES, clock} from "../../components/metrics.js";
 import {param, dateParam, syncUrl, query, periodRange, DEFAULTS} from "../../components/state.js";
 import {departuresChart} from "../../components/charts.js";
 ```
@@ -13,10 +13,9 @@ import {departuresChart} from "../../components/charts.js";
 ```js
 const meta = await FileAttachment("../../data/meta.json").json();
 const lines = await FileAttachment("../../data/lines.json").json();
-const stops = await FileAttachment("../../data/stops.json").json();
-const deps = rowsOf(await FileAttachment(`../../data/departures/${observable.params.stop}/${observable.params.line}.parquet`).parquet());
+const stop = await FileAttachment(`../../data/stops/${observable.params.stop}.json`).json();
+const deps = departureRows(await FileAttachment(`../../data/departures/${observable.params.stop}/${observable.params.line}.json`).json(), meta.first_day);
 const M = meta.metrics;
-const stop = stops[observable.params.stop];
 const line = lines.find((l) => l.line === observable.params.line);
 const served = stop.lines.find((l) => l.line === line.line);
 document.title = `${t.lineAtStop(line, stop.name)} – VBZ reliability`;
