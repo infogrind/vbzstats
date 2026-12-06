@@ -1,7 +1,7 @@
 // The browser formulas must give the same answers as pipeline/metrics.py (same cases as tests/test_metrics.py).
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {figures, inBand, weekStart} from "../src/components/metrics.js";
+import {figures, inBand, weekStart, departureSlots, dayType, clock} from "../src/components/metrics.js";
 import {shareOf} from "../src/components/format.js";
 
 const M = {
@@ -51,4 +51,34 @@ test("weeks start on Monday; shares read naturally", () => {
   assert.equal(shareOf(0.125, "trips"), "1 in 8 trips");
   assert.equal(shareOf(0.62, "trips"), "62% of trips");
   assert.equal(shareOf(0, "trips"), "no trips");
+});
+
+test("departure slots: cancelled counts as not on time, unmeasured days are left out", () => {
+  // bucket 2 = 0..60 s late, 3 = 60..120 s, 5 = 300 s or more
+  const rows = [
+    {minute: 480, outcome: "measured", bucket: 2},
+    {minute: 480, outcome: "measured", bucket: 3},
+    {minute: 480, outcome: "measured", bucket: 5},
+    {minute: 480, outcome: "cancelled", bucket: null},
+    {minute: 480, outcome: "unknown", bucket: null},
+    {minute: 1470, outcome: "measured", bucket: 0}
+  ];
+  const [a, b] = departureSlots(rows, M, M.presets.official);
+  assert.deepEqual(
+    {minute: a.minute, days: a.days, known: a.known, onTime: a.onTime, veryLate: a.veryLate, cancelled: a.cancelled, unknown: a.unknown},
+    {minute: 480, days: 5, known: 4, onTime: 2, veryLate: 1, cancelled: 1, unknown: 1}
+  );
+  assert.equal(a.share, 2 / 4);
+  assert.equal(departureSlots(rows, M, M.presets.strict)[0].onTime, 1);
+  assert.equal(b.minute, 1470);
+  assert.equal(b.share, 0); // more than 60 s early
+  assert.equal(departureSlots([{minute: 5, outcome: "unknown", bucket: null}], M, M.presets.official)[0].share, null);
+});
+
+test("day types and clock times after midnight", () => {
+  assert.equal(dayType("2026-12-04"), "weekday");
+  assert.equal(dayType("2026-12-05"), "saturday");
+  assert.equal(dayType("2026-12-06"), "sunday");
+  assert.equal(clock(476), "07:56");
+  assert.equal(clock(1470), "00:30");
 });

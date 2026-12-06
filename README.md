@@ -31,8 +31,9 @@ For each operating day `D` it writes:
 | `line_hour-D.parquet` | City network, per line × direction × hour: coverage, delay histogram, excess-wait sums, trip outcomes, scheduled running time (~1.8k rows). |
 | `stop_band-D.parquet` | The same event figures per line × direction × stop × time band (~7k rows). |
 | `sections-D.parquet` | Delay added between consecutive stops, per line × direction × band (~7k rows). |
+| `departures-D.parquet` | One row per scheduled departure: line, direction, stop, scheduled minute, outcome and delay bucket (~195k rows, ~230 kB). For the stop page. |
 
-The three aggregate tables hold only additive counts and sums: sum the rows you need, then apply the formulas in
+The first three aggregate tables hold only additive counts and sums: sum the rows you need, then apply the formulas in
 `pipeline/metrics.py` (which also defines every metric). They are built from the day's events
 (`pipeline/events.py`: the schedule joined to Ist-Daten) in under a second, and only for the city-network scope in
 `pipeline/config.py`.

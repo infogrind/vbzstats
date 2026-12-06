@@ -161,3 +161,32 @@
     font-size: 1.8rem;
   }
 }
+
+/* stop pages */
+.stop-lines {
+  list-style: none;
+  padding: 0;
+}
+.stop-lines li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+  margin: 0.5rem 0;
+}
+.card .ranking td:first-child,
+.card .ranking th:first-child {
+  background: var(--theme-background-alt);
+}
+.ranking tr.current td {
+  font-weight: 700;
+  color: var(--theme-foreground-focus);
+}
+.stop-search ul {
+  list-style: none;
+  padding: 0;
+  columns: 2 16rem;
+}
+.stop-search li {
+  margin: 0.15rem 0;
+}

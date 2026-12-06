@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 from conftest import read_parquet
 
-from pipeline import gtfs, run, site_data, sources
+from pipeline import aggregate, gtfs, run, site_data, sources
 
 DEC1 = dt.date(2026, 12, 1)
-AGG_TABLES = ("line_hour", "stop_band", "sections")
+AGG_TABLES = aggregate.TABLES
 
 
 class FakeReleases:
@@ -124,8 +124,9 @@ def test_skip_existing_builds_only_missing_aggregates(env):
     assert len(read_parquet(root / "agg/2026-12/line_hour-2026-12-01.parquet")) > 0
 
 
-def test_site_data_from_a_processed_day(env, tmp_path):
+def test_site_data_from_a_processed_day(env, tmp_path, monkeypatch):
     root, releases = env
+    monkeypatch.setattr(site_data, "STOP_LINE_MIN_DAYS", 1)  # one day of data
     run.run_day(DEC1, root=root, releases=None)
     paths = run.Paths(root)
     files = {t: [p] for t, p in zip(AGG_TABLES, paths.aggregates(DEC1), strict=True)}
@@ -142,3 +143,11 @@ def test_site_data_from_a_processed_day(env, tmp_path):
     home = read_parquet(out / "line_day.parquet")
     assert {r["line"] for r in home} >= {"4"}
     assert sum(r["ev_sched"] for r in home) == sum(r["ev_sched"] for r in read_parquet(paths.aggregates(DEC1)[0]))
+    # stop pages: one departures file per stop and line, and the lines serving each stop
+    stops = json.loads((out / "stops.json").read_text())
+    served = {(uic, entry["line"]) for uic, s in stops.items() for entry in s["lines"]}
+    assert served and all((out / "departures" / uic / f"{line}.parquet").exists() for uic, line in served)
+    assert lines["4"]["stops"]  # the usual stop sequence per direction
+    first = next(iter(sorted(served)))
+    deps = read_parquet(out / "departures" / first[0] / f"{first[1]}.parquet")
+    assert set(deps[0]) == {"operating_day", "direction_id", "minute", "outcome", "bucket"}

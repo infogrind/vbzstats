@@ -22,6 +22,26 @@ const M = meta.metrics;
 <p class="lead">${t.siteIntro}</p>
 
 ```js
+const stopsAll = await FileAttachment("data/stops.json").json();
+const norm = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const stopList = Object.entries(stopsAll)
+  .filter(([, s]) => s.lines.length)
+  .map(([uic, s]) => ({uic, name: s.name, lines: s.lines, key: norm(s.name)}))
+  .sort((a, b) => a.name.localeCompare(b.name));
+const stopQuery = view(Inputs.text({label: t.findStop, placeholder: t.stopPlaceholder, type: "search", width: 320}));
+```
+
+```js
+const words = norm(stopQuery).split(/\s+/).filter(Boolean);
+const found = words.length ? stopList.filter((s) => words.every((w) => s.key.includes(w))).slice(0, 12) : [];
+display(words.length
+  ? html`<div class="stop-search">${found.length
+      ? html`<ul>${found.map((s) => html`<li><a href=${`./stops/${s.uic}/`}>${s.name}</a> <span class="muted small">${s.lines.map((l) => l.line).join(" · ")}</span></li>`)}</ul>`
+      : html`<p class="muted">${t.noStopFound}</p>`}</div>`
+  : html``);
+```
+
+```js
 const periodInput = Inputs.radio(Object.keys(t.periods), {label: t.period, format: (k) => t.periods[k], value: param("period", Object.keys(t.periods), DEFAULTS.period)});
 const bandInput = Inputs.radio(Object.keys(t.bands), {label: t.band, format: (k) => t.bands[k], value: param("band", Object.keys(t.bands), DEFAULTS.band)});
 const thInput = Inputs.radio(Object.keys(t.thresholds), {label: t.threshold, format: (k) => t.thresholds[k], value: param("th", Object.keys(t.thresholds), DEFAULTS.th)});

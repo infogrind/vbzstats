@@ -1,5 +1,6 @@
 // Every piece of UI text, in one place (German comes in Phase 4; keep new strings here).
 import {pct, shareOf, seconds, dateRange} from "./format.js";
+import {clock} from "./metrics.js";
 
 export const t = {
   siteTitle: "How reliable is VBZ?",
@@ -88,6 +89,41 @@ export const t = {
   nightNote:
     "Night buses are measured only until about 02:30: after that, VBZ's real-time data holds only forecasts. The figures on this page describe the first half of the night.",
   minutes: "min",
+
+  // stops
+  findStop: "Find your stop",
+  stopPlaceholder: "Stop name, e.g. Paradeplatz",
+  noStopFound: "No stop of the city network matches.",
+  stopsOfLine: "Stops",
+  linesAtStop: "Lines at this stop",
+  stopIntro: "Pick a line to see how punctual each of its departures from this stop was.",
+  dayTypes: {weekday: "Monday to Friday", saturday: "Saturdays", sunday: "Sundays"},
+  dayTypeShort: {weekday: "weekdays", saturday: "Saturdays", sunday: "Sundays"},
+  days: "Days",
+  around: "Around",
+  vehicle: (l) => ({tram: "tram", bus: "bus", night: "night bus", other: "line"})[l.mode] + " " + l.line,
+  stopVerdict: (l, stop, dirName, s, dayType) =>
+    `Your ${t.vehicle(l)} from ${stop} to ${dirName} at ${clock(s.minute)} on ${t.dayTypeShort[dayType]} ` +
+    `was on time on ${s.onTime} of ${s.known} days (${pct(s.share)}).`,
+  stopVerdictDetail: (s) =>
+    [
+      s.veryLate ? `${s.veryLate} ${s.veryLate === 1 ? "day" : "days"} 5 minutes late or more` : null,
+      s.cancelled ? `cancelled on ${s.cancelled} ${s.cancelled === 1 ? "day" : "days"}` : null,
+      s.unknown ? `no measurement on ${s.unknown} ${s.unknown === 1 ? "day" : "days"}` : null
+    ]
+      .filter(Boolean)
+      .join(", "),
+  noDeparture: "This line has no regular departure from this stop at that time on those days.",
+  runsBetween: (first, last) => `On those days it leaves this stop between ${clock(first)} and ${clock(last)}.`,
+  departuresAround: (at) => `Departures around ${at}`,
+  allDepartures: "Every departure of the day",
+  allDeparturesNote: "Each dot is one scheduled departure: the share of days on which it left on time. Hover for details.",
+  depHeaders: ["Departs", "On time", "Days", "5+ min late", "Cancelled", "No data"],
+  stopRule:
+    "Here, a cancelled departure counts as a day the vehicle did not come on time. Days without a measurement are left out. Only departures that were scheduled on at least 3 days of the period are shown.",
+  stopCoverage: (c) =>
+    `Of ${c.days.toLocaleString("en")} scheduled departures in this selection, we measured ${pct(c.measured / c.days)}, ${pct(c.cancelled / c.days, 1)} were cancelled and ${pct(c.unknown / c.days, 1)} have no measurement.`,
+  lineAtStop: (l, stop) => `${t.lineTitle(l)} at ${stop}`,
   weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
   hour: "Hour",
   share: "Share",
