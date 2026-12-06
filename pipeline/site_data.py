@@ -113,14 +113,6 @@ def fetch_plans(days: list[dt.date], root: Path, repo: str = REPO) -> list[Path]
     return out
 
 
-def _mode(op: str, line: str) -> str:
-    if line.startswith("N"):
-        return "night"
-    if line in config.CITY_OTHER_LINES:
-        return "other"
-    return "tram" if op == "85:3849" else "bus"
-
-
 def _line_sort_key(line: str) -> tuple:
     digits = "".join(c for c in line if c.isdigit())
     return (line.startswith("N"), int(digits) if digits else 0, line)
@@ -232,10 +224,10 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
     }
     with_data = {r[0] for r in con.sql("SELECT DISTINCT line FROM line_hour WHERE ev_measured > 0").fetchall()}
     lines = []
-    for op, line in sorted(config.CITY_SCOPE, key=lambda k: _line_sort_key(k[1])):
+    for line in sorted(config.CITY_LINES, key=_line_sort_key):
         entry = {
             "line": line,
-            "mode": _mode(op, line),
+            "mode": config.CITY_LINES[line],
             "has_data": line in with_data,
             "directions": {str(d): directions[(line, d)] for d in (0, 1) if (line, d) in directions},
         }
@@ -351,7 +343,7 @@ def _departures(con: duckdb.DuckDBPyConnection, files: list[Path], out: Path, fi
         return {}
     con.execute(
         f"""CREATE TABLE dep AS SELECT * FROM read_parquet([{", ".join(f"'{p}'" for p in files)}])
-            WHERE line IN (SELECT line FROM (VALUES {", ".join(f"('{ln}')" for _, ln in config.CITY_SCOPE)}) v(line))
+            WHERE line IN (SELECT line FROM (VALUES {", ".join(f"('{ln}')" for ln in config.CITY_LINES)}) v(line))
               AND direction_id IS NOT NULL"""
     )
     con.execute(

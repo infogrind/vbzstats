@@ -47,6 +47,10 @@ Nicht dabei sind die Regionalbusse der VBZ (dreistellige Nummern), die vor allem
 die Nachtlinien, für die dasselbe gilt (N16, N30, N34, N36, N79, N91). Diese Liste ist von Hand festgelegt und wird
 bei jedem Fahrplanwechsel im Dezember geprüft.
 
+Zum Fahrplanwechsel am 13. Dezember 2026: Neu sind der Bus 43 und der Nachtbus N80. Der Bus 73 und der Nachtbus N8
+fallen weg, und das Tram 12 fährt ab dann für die Verkehrsbetriebe Glattal (VBG), nicht mehr für die VBZ. Diese drei
+Linien zeigen wir weiter, mit ihren Daten bis zum Wechsel.
+
 Die Linien ${noData("und")} liefern gar keine Echtzeitdaten. Sie sind aufgeführt, aber wir können sie nicht messen.
 
 ## Pünktlich
@@ -242,6 +246,10 @@ We cover VBZ's **city network**:
 
 We leave out VBZ's regional buses (three-digit numbers), which run mostly outside the city, and the night lines
 that do (N16, N30, N34, N36, N79, N91). This list is fixed by hand and checked at every timetable change in December.
+
+At the timetable change on 13 December 2026, bus 43 and night bus N80 are new. Bus 73 and night bus N8 end, and
+tram 12 is run by Verkehrsbetriebe Glattal (VBG) instead of VBZ from then on. We keep showing these three lines,
+with their data up to the change.
 
 Lines ${noData("and")} have no real-time data at all. They are listed, but we cannot measure them.
 

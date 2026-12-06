@@ -285,3 +285,19 @@ def test_departures_after_midnight_count_past_1440(tmp_path):
     d.trip("late", d.at("00:30", day_offset=1), [S1, S2], line="N1", operator=BUS)
     con, _ = _build(tmp_path, d)
     assert _sql(con, "SELECT minute FROM agg_departures") == [{"minute": 24 * 60 + 30}]
+
+
+def test_operator_codes_of_timetable_2027(tmp_path):
+    """From 2026-12-13 GTFS lists the trams under 85:849 instead of 85:3849; Ist-Daten may switch later.
+    Both codes are one operator, the scope is by line, and tram 12 under VBG (85:773) is not VBZ."""
+    d = Day(dt.date(2026, 12, 14))
+    d.trip("tram", d.at("08:00"), [S1, S2, S3], delays=[30, 30, 30])
+    d.plan = [(r[0], BUS, *r[2:]) for r in d.plan]  # GTFS: the tram under 85:849; Ist-Daten keeps 85:3849
+    d.trip("bus43", d.at("08:00"), [S1, S2], line="43", operator=BUS)
+    d.trip("vbg12", d.at("08:00"), [S1, S2], line="12", operator="85:773")
+    con, stats = _build(tmp_path, d)
+    trips = _sql(con, "SELECT plan_trip, outcome FROM trips ORDER BY plan_trip")
+    assert trips == [{"plan_trip": "bus43", "outcome": "ran"}, {"plan_trip": "tram", "outcome": "ran"}]
+    assert stats["extra_trips"] == 0
+    assert {r["operator_id"] for r in _sql(con, "SELECT DISTINCT operator_id FROM agg_line_hour")} == {BUS}
+    assert _total(con, "line_hour", "line = '4'")["ev_measured"] == 3

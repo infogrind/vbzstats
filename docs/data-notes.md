@@ -133,6 +133,13 @@ The same two IDs and abbreviations appear on all five days checked, including a 
 
 **So "VBZ" = `BETREIBER_ID IN ('85:849', '85:3849')`.** In GTFS these are `agency_id` `849` and `3849`.
 
+**Timetable year 2027 (from 2026-12-13).** The GTFS feed `gtfs_fp2027_20261202` has no agency `3849` any more:
+every VBZ line, trams included (`route_desc` `T`), is listed under `849`. Tram 12 moves to VBG (`773`).
+Whether Ist-Daten also moves the trams to `85:849`, and on which day, can only be seen once the first 2027 day is
+published. The pipeline therefore no longer ties anything to the code: it keeps rows of both codes, reads them as
+one operator (`config.VBZ_OPERATOR`, so trips link even if the two sources switch on different days), and takes a
+line's mode (tram / bus / night) from the hand-kept line lists in `config.CITY_LINES`.
+
 ### Contractors
 
 Bus lines that VBZ runs on behalf of ZVV (including ones driven by contracted companies) appear under **`85:849` with the name "VBZ"**.
@@ -275,7 +282,7 @@ That makes about 75–80 M VBZ rows a year, so a few hundred MB as typed Parquet
 ## 9. Decisions (project owner, 2026-12-05)
 
 1. **Scope: city network only.**
-   - Included: **all VBZ tram lines** (`85:3849`: 2–15, 17, 50, 51), **VBZ buses numbered 31–99** (`85:849`), and **VBZ night lines with at least half of their stops in Zürich**.
+   - Included: **all VBZ tram lines** (2–15, 17, 50, 51; `85:3849` until 2026-12-12), **VBZ buses numbered 31–99** (`85:849`), and **VBZ night lines with at least half of their stops in Zürich**.
      Trams 2, 10 and 12 and buses 61, 66, 89 and 99 leave the city for a few stops. We count the **whole line**, including those stops, because a line is what riders experience.
    - Excluded: three-digit regional buses (161–919). These run mostly or entirely outside the city (0–56% of their stops in Zürich).
      The pipeline still keeps their rows, since filtering by operator is cheap, so the scope can be widened later without reprocessing.
@@ -286,7 +293,11 @@ That makes about 75–80 M VBZ rows a year, so a few hundred MB as typed Parquet
        N13 (71%); N18 (67–72%); N71 (68%); N10 (67%); N14 (65%); N74 (55%).
      - Excluded (6): N91 (37%), N79 (33%), N16 (29%), N30, N34, N36 (0%).
    - The scope is an explicit, hand-maintained list of lines in config, not a rule derived from the data.
-     It has to be checked at each timetable change (next: 2026-12-13, timetable year 2027).
+     It has to be checked at each timetable change.
+   - **Timetable year 2027** (checked against `gtfs_fp2027_20261202`, 2026-12-06): new **bus 43** (two-digit
+     city bus, in) and **night bus N80** (26 of 28 stops in Zürich per the review in `docs/review-findings.md`;
+     to be confirmed from the first 2027 plan file). **Bus 73** and **night bus N8** end; **tram 12** is run by
+     VBG from then on. Lines that end stay in the list, so their data up to the change stays visible.
 2. **DST fall-back hour:** leave out events whose planned or actual time falls in the repeated 02:00–02:59 hour, and say so on the methodology page.
    This affects only the night network for one hour a year.
    Extended in Phase 2 to the part of both clock-change nights after 02:00 (see §10).

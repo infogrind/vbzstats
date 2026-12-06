@@ -4,7 +4,7 @@ Output columns (one row per stop event):
     operating_day   DATE        BETRIEBSTAG
     trip_id         VARCHAR     FAHRT_BEZEICHNER (SJYID), joins to GTFS trips.original_trip_id
     trip_kind       VARCHAR     'plan' (scheduled) or 'itcs-dispo' (added by dispatch)
-    operator_id     VARCHAR     85:849 (bus) / 85:3849 (tram)
+    operator_id     VARCHAR     85:849 or 85:3849 (trams until timetable year 2026); see config.OPERATOR_IDS
     line            VARCHAR     public line number (LINIEN_TEXT)
     line_id         VARCHAR
     product         VARCHAR     Tram / Bus

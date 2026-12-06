@@ -45,7 +45,17 @@ def connect() -> duckdb.DuckDBPyConnection:
 
 
 def _scope_values() -> str:
-    return ", ".join(f"('{op}', '{line}')" for op, line in sorted(config.CITY_SCOPE))
+    return ", ".join(f"('{line}')" for line in config.CITY_LINES)
+
+
+def _in_scope(path: Path, columns: str) -> str:
+    """Rows of the city network, with both VBZ operator codes read as one (config.VBZ_OPERATOR): the trams moved
+    from 85:3849 to 85:849 with timetable year 2027, and Ist-Daten and GTFS need not switch on the same day."""
+    ops = ", ".join(f"'{o}'" for o in config.OPERATOR_IDS)
+    cols = columns.replace("operator_id", f"'{config.VBZ_OPERATOR}' AS operator_id")
+    return (
+        f"SELECT {cols} FROM read_parquet('{path}') WHERE operator_id IN ({ops}) AND line IN (SELECT line FROM scope)"
+    )
 
 
 def _local(ts: str) -> str:
@@ -54,16 +64,9 @@ def _local(ts: str) -> str:
 
 def build(con: duckdb.DuckDBPyConnection, ist: Path, plan: Path, day: dt.date) -> dict:
     """Create tables events, trips and extra_trips in `con`. Returns counts for the log."""
-    con.execute(f"CREATE OR REPLACE TEMP TABLE scope(operator_id VARCHAR, line VARCHAR); "
-                f"INSERT INTO scope VALUES {_scope_values()}")  # fmt: skip
-    con.execute(
-        f"""CREATE OR REPLACE TEMP TABLE ist AS
-            SELECT {IST_COLUMNS} FROM read_parquet('{ist}') SEMI JOIN scope USING (operator_id, line)"""
-    )
-    con.execute(
-        f"""CREATE OR REPLACE TEMP TABLE plan AS
-            SELECT {PLAN_COLUMNS} FROM read_parquet('{plan}') SEMI JOIN scope USING (operator_id, line)"""
-    )
+    con.execute(f"CREATE OR REPLACE TEMP TABLE scope(line VARCHAR); INSERT INTO scope VALUES {_scope_values()}")
+    con.execute(f"CREATE OR REPLACE TEMP TABLE ist AS {_in_scope(ist, IST_COLUMNS)}")
+    con.execute(f"CREATE OR REPLACE TEMP TABLE plan AS {_in_scope(plan, PLAN_COLUMNS)}")
     _link_trips(con)
     _directions(con)
     _events(con, day)
