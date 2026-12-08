@@ -97,3 +97,22 @@ test("site bands: hourly rows map peak hours to peak on weekdays only; home rows
   assert.equal(siteBand({band: "peak", day: "2026-12-05"}), "peak");
   assert.equal(siteBand({band: "night", day: "2026-12-04"}), "night");
 });
+
+test("no trip with real-time data: no cancellation figure, not 0 %", () => {
+  const none = {...counts, trips_cancelled: 0, trips_partial: 0, trips_no_data: counts.trips_sched};
+  const f = figures(none, M, M.presets.official);
+  assert.equal(f.cancelled, null);
+  assert.equal(f.partial, null);
+  assert.equal(figures(counts, M, M.presets.official).cancelled, 1 / 6); // known trips: same formula as before
+});
+
+test("stop page: operating day after midnight, night lines until 06:00, regular departures in short periods", async () => {
+  const {serviceTime, regularMinDays} = await import("../src/components/metrics.js");
+  assert.deepEqual(serviceTime("2026-12-06", "01:30"), {day: "2026-12-05", minute: 1530}); // Sunday 01:30 is Saturday's night
+  assert.deepEqual(serviceTime("2026-12-06", "04:15"), {day: "2026-12-06", minute: 255}); // day lines start at 04:00
+  assert.deepEqual(serviceTime("2026-12-06", "04:15", true), {day: "2026-12-05", minute: 1695});
+  assert.deepEqual(serviceTime("2026-12-06", "07:00", true), {day: "2026-12-06", minute: 420});
+  assert.equal(regularMinDays("2026-11-30", "2026-12-06", "saturday"), 1); // 7 days: one Saturday
+  assert.equal(regularMinDays("2026-11-30", "2026-12-06", "weekday"), 3);
+  assert.equal(regularMinDays("2026-11-07", "2026-12-06", "sunday"), 3);
+});

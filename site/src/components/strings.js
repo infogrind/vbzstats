@@ -67,12 +67,15 @@ const en = {
     `${pct(f.onTime)} of departures left less than ${p.late_s / 60} min late${p.early_s ? ` and not more than ${p.early_s / 60} min early` : " and not early"}.`,
   veryLateExplain: (f) => `${capitalize(shareOfEn(f.veryLate, "departures"))} were 5 minutes late or more.`,
   cancelledExplain: (f) =>
-    `${capitalize(shareOfEn(f.cancelled, "scheduled trips"))} were cancelled. Another ${pct(f.partial, 1)} ran only part of the way or were only partly recorded.`,
+    f.cancelled == null
+      ? "We have no real-time data for these trips, so we cannot tell which were cancelled."
+      : `${capitalize(shareOfEn(f.cancelled, "scheduled trips"))} were cancelled. Another ${pct(f.partial, 1)} ran only part of the way or were only partly recorded.`,
   ewtExplain: (f) =>
     f.ewt == null
       ? "No line here runs every 10 minutes or more often, so we do not compute it."
       : `On frequent lines, passengers waited ${seconds(f.ewt)} longer on average than the timetable promises.`,
   noData: "No real-time data",
+  notStarted: "No trips in our data yet",
   noMeasurements: "No measured departures for this selection.",
   noMeasuredInPeriod: "No measured departures in this period",
 
@@ -127,6 +130,7 @@ const en = {
   noRuntime: "No trip ran the whole route in this period.",
   weekOf: (day) => `Week of ${date(day)}`,
   partialRoute: (share) => `Only ${pct(share)} of trips ran the whole route this week`,
+  notStartedLine: "This line has no scheduled trips in our data yet, for example because it is new.",
   noDataLine:
     "VBZ publishes no real-time data for this line, so we cannot measure it. Its scheduled trips are counted in the coverage figures.",
   nightNote:
@@ -146,7 +150,7 @@ const en = {
   around: "Around",
   stopVerdict: (l, stop, dirName, s, dayType) =>
     `Your ${({tram: "tram", bus: "bus", night: "night bus", other: "line"})[l.mode]} ${l.line} from ${stop} to ${dirName} ` +
-    `at ${clock(s.minute)} ${en.dayTypeShort[dayType]} was on time on ${s.onTime} of ${s.known} days (${pct(s.share)}).`,
+    `at ${clock(s.minute)} ${en.dayTypeShort[dayType]} was on time on ${s.onTime} of ${s.known} ${plural(s.known, "day", "days")} (${pct(s.share)}).`,
   stopVerdictDetail: (s) =>
     [
       s.veryLate ? `${s.veryLate} ${plural(s.veryLate, "day", "days")} 5 minutes late or more` : null,
@@ -156,11 +160,13 @@ const en = {
       .filter(Boolean)
       .join(", "),
   noDeparture: "This line has no regular departure from this stop at that time on those days.",
+  notMeasuredDeparture: (time) =>
+    `The ${time} departure runs on those days, but we have no measurement of it in this period.`,
   runsBetween: (first, last) => `On those days it leaves this stop between ${clock(first)} and ${clock(last)}.`,
   departuresAround: (at) => `Departures around ${at}`,
   allDepartures: "Every departure of the day",
   allDeparturesNote: "Each dot is one scheduled departure: the share of days on which it left on time. Tap or hover for details.",
-  departureTip: (time, s) => `${time}\nOn time: ${s.onTime} of ${s.known} days (${pct(s.share)})`,
+  departureTip: (time, s) => `${time}\nOn time: ${s.onTime} of ${s.known} ${plural(s.known, "day", "days")} (${pct(s.share)})`,
   daysOnTime: (s) => `${s.onTime} of ${s.known} (${pct(s.share)})`,
   depHeaders: ["Departs", "On time", "Days", "5+ min late", "Cancelled", "No data"],
   stopRule:
@@ -216,12 +222,15 @@ const de = {
     `${pct(f.onTime)} der Abfahrten erfolgten weniger als ${p.late_s / 60} Min. zu spät${p.early_s ? ` und höchstens ${p.early_s / 60} Min. zu früh` : " und nicht zu früh"}.`,
   veryLateExplain: (f) => `Bei ${shareOfDe(f.veryLate, "Abfahrten")} betrug die Verspätung 5 Minuten oder mehr.`,
   cancelledExplain: (f) =>
-    `Ausgefallen: ${shareOfDe(f.cancelled, "geplanten Fahrten")}. Weitere ${pct(f.partial, 1)} fuhren nur einen Teil der Strecke oder wurden nur teilweise erfasst.`,
+    f.cancelled == null
+      ? "Für diese Fahrten haben wir keine Echtzeitdaten. Ob welche ausfielen, wissen wir nicht."
+      : `Ausgefallen: ${shareOfDe(f.cancelled, "geplanten Fahrten")}. Weitere ${pct(f.partial, 1)} fuhren nur einen Teil der Strecke oder wurden nur teilweise erfasst.`,
   ewtExplain: (f) =>
     f.ewt == null
       ? "Keine Linie fährt hier alle 10 Minuten oder öfter, deshalb berechnen wir diesen Wert nicht."
       : `Auf Linien mit dichtem Takt warteten Fahrgäste im Schnitt ${seconds(f.ewt)} länger, als der Fahrplan verspricht.`,
   noData: "Keine Echtzeitdaten",
+  notStarted: "Noch keine Fahrten in unseren Daten",
   noMeasurements: "Keine gemessenen Abfahrten für diese Auswahl.",
   noMeasuredInPeriod: "Keine gemessenen Abfahrten in diesem Zeitraum",
 
@@ -276,6 +285,7 @@ const de = {
   noRuntime: "In diesem Zeitraum fuhr keine Fahrt die ganze Strecke.",
   weekOf: (day) => `Woche ab ${date(day)}`,
   partialRoute: (share) => `Nur ${pct(share)} der Fahrten fuhren diese Woche die ganze Strecke`,
+  notStartedLine: "Für diese Linie gibt es in unseren Daten noch keine geplanten Fahrten, zum Beispiel weil sie neu ist.",
   noDataLine:
     "Die VBZ veröffentlichen für diese Linie keine Echtzeitdaten, deshalb können wir sie nicht messen. Ihre geplanten Fahrten zählen in der Abdeckung mit.",
   nightNote:
@@ -295,7 +305,7 @@ const de = {
   around: "Ungefähr um",
   stopVerdict: (l, stop, dirName, s, dayType) =>
     `${({tram: "Ihr Tram", bus: "Ihr Bus", night: "Ihr Nachtbus", other: "Ihre Linie"})[l.mode]} ${l.line} ab ${stop} Richtung ${dirName} ` +
-    `um ${clock(s.minute)} ${de.dayTypeShort[dayType]} war an ${s.onTime} von ${s.known} Tagen pünktlich (${pct(s.share)}).`,
+    `um ${clock(s.minute)} ${de.dayTypeShort[dayType]} war an ${s.onTime} von ${s.known} ${s.known === 1 ? "Tag" : "Tagen"} pünktlich (${pct(s.share)}).`,
   stopVerdictDetail: (s) =>
     [
       s.veryLate ? `${onDays(s.veryLate)} 5 Minuten oder mehr zu spät` : null,
@@ -305,12 +315,14 @@ const de = {
       .filter(Boolean)
       .join(", "),
   noDeparture: "Diese Linie fährt an diesen Tagen um diese Zeit nicht regelmässig von dieser Haltestelle ab.",
+  notMeasuredDeparture: (time) =>
+    `Die Abfahrt um ${time} findet an diesen Tagen statt, aber wir haben in diesem Zeitraum keine Messung davon.`,
   runsBetween: (first, last) => `An diesen Tagen fährt sie hier zwischen ${clock(first)} und ${clock(last)} ab.`,
   departuresAround: (at) => `Abfahrten um ${at}`,
   allDepartures: "Alle Abfahrten des Tages",
   allDeparturesNote:
     "Jeder Punkt ist eine geplante Abfahrt: der Anteil der Tage, an denen sie pünktlich war. Für Details antippen oder mit der Maus darauf zeigen.",
-  departureTip: (time, s) => `${time}\nPünktlich: an ${s.onTime} von ${s.known} Tagen (${pct(s.share)})`,
+  departureTip: (time, s) => `${time}\nPünktlich: an ${s.onTime} von ${s.known} ${s.known === 1 ? "Tag" : "Tagen"} (${pct(s.share)})`,
   daysOnTime: (s) => `${s.onTime} von ${s.known} (${pct(s.share)})`,
   depHeaders: ["Abfahrt", "Pünktlich", "Tage", "5+ Min. zu spät", "Ausgefallen", "Keine Daten"],
   stopRule:

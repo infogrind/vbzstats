@@ -10,7 +10,9 @@ const lines = await FileAttachment("data/lines.json").json();
 const M = meta.metrics;
 const P = M.presets;
 const byMode = (m) => lines.filter((l) => l.mode === m).map((l) => l.line).join(", ");
-const noData = (and) => lines.filter((l) => !l.has_data).map((l) => l.line).join(` ${and} `);
+// lines that run but never send real-time data (not lines that have not started yet)
+const noDataLines = lines.filter((l) => l.scheduled && !l.has_data).map((l) => l.line);
+const noData = (and) => noDataLines.join(` ${and} `);
 document.title = t.pageTitle(t.methodologyTitle);
 ```
 
@@ -51,7 +53,7 @@ Zum Fahrplanwechsel am 13. Dezember 2026: Neu sind der Bus 43 und der Nachtbus N
 fallen weg, und das Tram 12 fährt ab dann für die Verkehrsbetriebe Glattal (VBG), nicht mehr für die VBZ. Diese drei
 Linien zeigen wir weiter, mit ihren Daten bis zum Wechsel.
 
-Die Linien ${noData("und")} liefern gar keine Echtzeitdaten. Sie sind aufgeführt, aber wir können sie nicht messen.
+${noDataLines.length === 1 ? `Die Linie ${noData("und")} liefert gar keine Echtzeitdaten. Sie ist aufgeführt, aber wir können sie nicht messen.` : `Die Linien ${noData("und")} liefern gar keine Echtzeitdaten. Sie sind aufgeführt, aber wir können sie nicht messen.`}
 
 ## Pünktlich
 
@@ -251,7 +253,7 @@ At the timetable change on 13 December 2026, bus 43 and night bus N80 are new. B
 tram 12 is run by Verkehrsbetriebe Glattal (VBG) instead of VBZ from then on. We keep showing these three lines,
 with their data up to the change.
 
-Lines ${noData("and")} have no real-time data at all. They are listed, but we cannot measure them.
+${noDataLines.length === 1 ? `Line ${noData("and")} has no real-time data at all. It is listed, but we cannot measure it.` : `Lines ${noData("and")} have no real-time data at all. They are listed, but we cannot measure them.`}
 
 ## On time
 
