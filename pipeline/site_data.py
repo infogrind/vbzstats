@@ -187,32 +187,31 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
     )
     home_meta = {"recent_from": str(recent_from), "weeks": [str(week_from), str(week_to)]}
 
-    # direction names: the most common last stop of the scheduled trips (from the latest schedule that has the line)
+    # Direction names and stop sequences come from the newest week of schedules that has the line: a single day is
+    # not enough (bus 64 runs one direction on weekdays and the other at weekends; tram 8 runs to Zoo on Sundays).
+    con.execute(
+        """CREATE TEMP TABLE plan_trip AS
+           WITH t AS (
+               SELECT line, direction_id, operating_day, trip_id, arg_max(stop_name, stop_seq) AS terminus,
+                      string_agg(stop_uic::VARCHAR, ',' ORDER BY stop_seq) AS p
+               FROM plan WHERE direction_id IS NOT NULL GROUP BY ALL)
+           SELECT * FROM t
+           QUALIFY operating_day > max(operating_day) OVER (PARTITION BY line) - INTERVAL 7 DAY"""
+    )
+    # direction names: the most common last stop of the scheduled trips that week
     directions = {
         (line, d): name
         for line, d, name in con.sql(
-            """WITH last AS (
-                   SELECT line, direction_id, operating_day, arg_max(stop_name, stop_seq) AS terminus
-                   FROM plan GROUP BY line, direction_id, operating_day, trip_id),
-               newest AS (SELECT line, max(operating_day) AS day FROM last GROUP BY line),
-               counted AS (
-                   SELECT last.line, direction_id, terminus, count(*) AS n
-                   FROM last JOIN newest ON last.line = newest.line AND last.operating_day = newest.day
-                   GROUP BY ALL)
-               SELECT line, direction_id, arg_max(terminus, n) FROM counted GROUP BY ALL"""
+            """SELECT line, direction_id, terminus FROM plan_trip GROUP BY line, direction_id, terminus
+               QUALIFY row_number() OVER (PARTITION BY line, direction_id ORDER BY count(*) DESC, terminus) = 1"""
         ).fetchall()
     }
-    # each direction's usual stop sequence: the most common pattern of the newest schedule that has the line
+    # each direction's usual stop sequence: the most common pattern that week
     sequences = {
         (line, d): [int(u) for u in pattern.split(",")]
         for line, d, pattern in con.sql(
-            """WITH trips AS (
-                   SELECT line, direction_id, operating_day, string_agg(stop_uic::VARCHAR, ',' ORDER BY stop_seq) AS p
-                   FROM plan GROUP BY line, direction_id, operating_day, trip_id),
-               newest AS (SELECT line, max(operating_day) AS day FROM trips GROUP BY line)
-               SELECT trips.line, direction_id, mode(p)
-               FROM trips JOIN newest ON trips.line = newest.line AND trips.operating_day = newest.day
-               GROUP BY ALL"""
+            """SELECT line, direction_id, p FROM plan_trip GROUP BY line, direction_id, p
+               QUALIFY row_number() OVER (PARTITION BY line, direction_id ORDER BY count(*) DESC, p) = 1"""
         ).fetchall()
     }
     places = {
@@ -223,12 +222,14 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
         ).fetchall()
     }
     with_data = {r[0] for r in con.sql("SELECT DISTINCT line FROM line_hour WHERE ev_measured > 0").fetchall()}
+    scheduled = {r[0] for r in con.sql("SELECT DISTINCT line FROM line_hour WHERE ev_sched > 0").fetchall()}
     lines = []
     for line in sorted(config.CITY_LINES, key=_line_sort_key):
         entry = {
             "line": line,
             "mode": config.CITY_LINES[line],
             "has_data": line in with_data,
+            "scheduled": line in scheduled,  # false for a line that has not started yet (e.g. a new line)
             "directions": {str(d): directions[(line, d)] for d in (0, 1) if (line, d) in directions},
         }
         lines.append(entry)
