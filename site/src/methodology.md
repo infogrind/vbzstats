@@ -25,7 +25,8 @@ document.title = t.pageTitle(t.methodologyTitle);
 
 Diese Seite zeigt, wie pünktlich und zuverlässig die Trams und Busse der VBZ waren, und zwar nur mit offenen Daten.
 Hier steht, was jede Zahl bedeutet, woher die Daten kommen, was wir weglassen und warum. Wenn etwas unklar ist oder
-falsch aussieht, [melden Sie es bitte](https://github.com/infogrind/vbzstats/issues).
+falsch aussieht, [melden Sie es bitte](https://github.com/infogrind/vbzstats/issues). Was wir zuletzt geändert
+haben, steht unter [Was ist neu](./changelog).
 
 ## Woher die Daten kommen
 
@@ -238,7 +239,8 @@ verarbeiteten Daten selbst liegen auf [GitHub](https://github.com/infogrind/vbzs
 
 This site shows how punctual and reliable VBZ's trams and buses were, using only open data. This page explains
 what every number means, where the data comes from, what we leave out and why. If something here is unclear or
-looks wrong, please [open an issue](https://github.com/infogrind/vbzstats/issues).
+looks wrong, please [open an issue](https://github.com/infogrind/vbzstats/issues). What we changed recently is
+listed under [What’s new](./changelog).
 
 ## Where the data comes from
 

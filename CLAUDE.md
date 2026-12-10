@@ -62,5 +62,6 @@ Use the departure time for punctuality at all stops except the last; use arrival
 
 ## Conventions
 - Python 3.12, `uv` for dependencies, `ruff` for lint/format.
+- Every change a site visitor can notice (a fix, a new feature, a changed rule, recalculated figures) gets an entry on the site's changelog page (`site/src/changelog.md`, DE and EN) in the same commit.
 - Small, reviewable commits. Do not add dependencies without a reason in the commit message.
 - Time zone: Europe/Zurich for everything shown to users. An operating day can run past midnight; handle this explicitly.

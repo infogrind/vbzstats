@@ -32,6 +32,7 @@ const en = {
   siteIntro:
     "Trams and buses of Zurich's city network, measured stop by stop from the operator's own real-time data. Updated every morning.",
   methodologyTitle: "How we measure",
+  changelogTitle: "What's new",
 
   // controls
   period: "Period",
@@ -187,6 +188,7 @@ const de = {
   siteIntro:
     "Trams und Busse des Zürcher Stadtnetzes, Haltestelle für Haltestelle gemessen mit den Echtzeitdaten der VBZ selbst. Jeden Morgen aktualisiert.",
   methodologyTitle: "So messen wir",
+  changelogTitle: "Was ist neu",
 
   // controls
   period: "Zeitraum",
