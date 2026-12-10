@@ -356,6 +356,14 @@ site's methodology page** in plain language.
      series. That way gaps in the real-time data are not read as cancellations; flagged cancellations still widen the
      actual headways.
    - Headways over 60 min are ignored.
+   - **Revised 2026-12-10 (review finding C2):** dropping unknown departures from each series separately let the two
+     series cover different stretches of time, and measured extra trips filled gaps only in the actual series. 325 of
+     11,535 line-days had a negative EWT, and the city-wide figure was negative on three days (2026-06-14: −3.5 s).
+     Now unknown departures, departures outside a high-frequency cell and scheduled gaps over 60 min cut the day into
+     segments; cancelled departures at a segment's ends are dropped; both series cover exactly the same segments;
+     extras count only inside a segment's actual time span. Result: 2026-06-14 city EWT −3.5 → +13.2 s, no line
+     negative (was 9 of 25); 2026-12-03 25.8 → 28.7 s, no line negative (was 1 of 34). Single line-hour cells can
+     still be slightly negative, because each headway counts towards the hour of its later departure.
 5. **Time bands** (stored per day; weekday filtering is left to the site):
    - night: before 05:00, or after midnight;
    - peak_am: 06–09;

@@ -84,28 +84,66 @@ TRIP_COUNTS = f"""
 
 
 def _headways(con: duckdb.DuckDBPyConnection) -> None:
-    """Table hw(series 's'|'a', keys..., stop_uic, hour, band, h): headways in high-frequency cells."""
+    """Table hw(series 's'|'a', keys..., stop_uic, hour, band, h): headways in high-frequency cells.
+
+    Both series cover the same stretches of time ("segments"), so that SWT and AWT compare like with like
+    (metrics.py, Excess wait time). Per stop, line and direction, the scheduled departures in timetable order
+    are cut into segments at every departure whose fate is unknown, at every departure outside a
+    high-frequency cell and at every scheduled gap over MAX_HEADWAY_S. Cancelled departures at either end of
+    a segment are dropped (we cannot tell how long passengers waited across them), so each segment starts and
+    ends with a measured departure.
+    - scheduled series: the segment's scheduled departures, cancelled ones included;
+    - actual series: its measured departures, plus measured extra trips that left between the segment's
+      first and last actual departure.
+    Each headway is counted in the hour and band of its later departure.
+    """
+    part = "operator_id, line, direction_id, stop_uic"
     con.execute(
         f"""
         CREATE OR REPLACE TEMP TABLE hw AS
         WITH base AS (
             SELECT * FROM events WHERE NOT is_last AND NOT excluded AND direction_id IS NOT NULL),
         cells AS (
-            SELECT operator_id, line, direction_id, stop_uic, hour FROM base WHERE kind = 'planned'
+            SELECT {part}, hour FROM base WHERE kind = 'planned'
             GROUP BY ALL HAVING count(*) >= {metrics.HIGH_FREQUENCY_MIN_DEPARTURES}),
+        p AS (
+            SELECT b.*, NOT (measured OR cancelled) OR c.hour IS NULL AS brk,
+                   date_diff('second', lag(sched_ref) OVER w, sched_ref) AS gap
+            FROM base b LEFT JOIN cells c USING ({part}, hour)
+            WHERE kind = 'planned'
+            WINDOW w AS (PARTITION BY {part} ORDER BY sched_ref, plan_trip)),
+        p2 AS (
+            SELECT *, coalesce(brk OR lag(brk) OVER w OR gap > {metrics.MAX_HEADWAY_S}, true) AS new_seg
+            FROM p WINDOW w AS (PARTITION BY {part} ORDER BY sched_ref, plan_trip)),
+        p3 AS (
+            SELECT *, sum(new_seg::INT) OVER (PARTITION BY {part} ORDER BY sched_ref, plan_trip) AS seg
+            FROM p2),
+        p4 AS (
+            SELECT *, min(sched_ref) FILTER (WHERE measured) OVER g AS first_m,
+                      max(sched_ref) FILTER (WHERE measured) OVER g AS last_m
+            FROM p3 WHERE NOT brk
+            WINDOW g AS (PARTITION BY {part}, seg)),
+        seg_rows AS (SELECT * FROM p4 WHERE sched_ref BETWEEN first_m AND last_m),
+        segs AS (
+            SELECT {part}, seg, min(act_ref) AS lo, max(act_ref) AS hi
+            FROM seg_rows WHERE measured GROUP BY {part}, seg HAVING count(*) >= 2),
+        extra AS (
+            SELECT {part}, min(s.seg) AS seg, e.hour, e.band, e.act_ref
+            FROM base e JOIN segs s USING ({part})
+            WHERE e.kind = 'extra' AND e.measured AND e.act_ref BETWEEN s.lo AND s.hi
+            GROUP BY {part}, e.ist_trip, e.hour, e.band, e.act_ref),
         s AS (
-            SELECT operator_id, line, direction_id, stop_uic, hour, band,
-                   date_diff('second', lag(sched_ref) OVER w, sched_ref) AS h
-            FROM base WHERE kind = 'planned' AND (measured OR cancelled)
-            WINDOW w AS (PARTITION BY operator_id, line, direction_id, stop_uic ORDER BY sched_ref)),
+            SELECT {part}, hour, band, date_diff('second', lag(sched_ref) OVER w, sched_ref) AS h
+            FROM seg_rows SEMI JOIN segs USING ({part}, seg)
+            WINDOW w AS (PARTITION BY {part}, seg ORDER BY sched_ref, plan_trip)),
+        a_rows AS (
+            SELECT {part}, seg, hour, band, act_ref FROM seg_rows SEMI JOIN segs USING ({part}, seg) WHERE measured
+            UNION ALL SELECT {part}, seg, hour, band, act_ref FROM extra),
         a AS (
-            SELECT operator_id, line, direction_id, stop_uic, hour, band,
-                   date_diff('second', lag(act_ref) OVER w, act_ref) AS h
-            FROM base WHERE measured
-            WINDOW w AS (PARTITION BY operator_id, line, direction_id, stop_uic ORDER BY act_ref)),
-        both_series AS (SELECT 's' AS series, * FROM s UNION ALL SELECT 'a', * FROM a)
-        SELECT * FROM both_series SEMI JOIN cells USING (operator_id, line, direction_id, stop_uic, hour)
-        WHERE h IS NOT NULL AND h <= {metrics.MAX_HEADWAY_S}
+            SELECT {part}, hour, band, date_diff('second', lag(act_ref) OVER w, act_ref) AS h
+            FROM a_rows WINDOW w AS (PARTITION BY {part}, seg ORDER BY act_ref))
+        SELECT 's' AS series, * FROM s WHERE h IS NOT NULL
+        UNION ALL SELECT 'a', * FROM a WHERE h IS NOT NULL
         """
     )
 

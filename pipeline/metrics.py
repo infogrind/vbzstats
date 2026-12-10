@@ -49,9 +49,14 @@ Excess wait time (EWT), high-frequency service only
     - A cell (stop, line, direction, hour of the day) is high-frequency if it has at least 6 scheduled
       departures (headway 10 min or less). Only such cells contribute.
     - Cancelled trips are missing from the actual series and so widen its headways.
-    - Departures whose fate we do not know (no data, or not measured) are dropped from both series,
-      so missing real-time data does not look like a cancellation.
-    - Headways over 60 min (overnight breaks) are ignored.
+    - Departures whose fate we do not know (no data, or not measured) cut the day into segments, and both
+      series cover exactly the same segments, so missing real-time data does not look like a cancellation.
+      A cancelled departure at either end of a segment is dropped (the wait across it depends on a vehicle
+      we know nothing about). Details: aggregate._headways.
+    - Measured extra trips inside a segment count in the actual series (a replacement vehicle shortens the wait).
+    - Scheduled gaps over 60 min (overnight breaks) end a segment.
+    - Each headway counts towards the hour of its later departure, so a single hour can show a slightly
+      negative EWT; over a day the two series cover the same time and this evens out.
 
 Delay added per section
     For consecutive stops n -> n+1 of a scheduled trip, both measured: delay(n+1) - delay(n), using the raw

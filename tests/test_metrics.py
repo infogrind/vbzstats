@@ -210,7 +210,7 @@ def test_excess_wait_time(tmp_path):
     """Bus 33, S1 -> S2, every 5 min from 07:00 to 07:30 (7 trips), all exactly on time, except:
     07:10 cancelled; 07:35 present but only forecast (fate unknown); an early trip at 05:00.
 
-    Scheduled series at S1 (known fate only): 07:00 ... 07:30 -> 6 headways of 300 s.
+    Scheduled series at S1: 07:00 ... 07:30, the cancelled trip included -> 6 headways of 300 s.
     Actual series: 07:00 07:05 07:15 07:20 07:25 07:30 -> 300 600 300 300 300.
     The 05:00 -> 07:00 headway (2 h) is over the limit; hour 5 is not high-frequency anyway.
     S2 is the last stop: nobody boards there, no headways.
@@ -228,6 +228,47 @@ def test_excess_wait_time(tmp_path):
     assert metrics.excess_wait(t["hs_sum"], t["hs_sum2"], t["ha_sum"], t["ha_sum2"]) == 200 - 150
     assert _total(con, "line_hour", "hour = 5")["hs_n"] == 0
     assert _total(con, "stop_band", f"stop_uic = {S2}")["hs_n"] == 0
+
+
+def test_excess_wait_time_skips_gaps_in_the_data(tmp_path):
+    """Bus 33 every 5 min, 07:00 to 07:55. No data at all from 07:20 to 07:35; 07:15 and 07:40, either side of
+    the gap, flagged cancelled. Everything else on time.
+
+    The gap splits the hour into two segments. A cancellation at the edge of a segment is dropped: we cannot
+    tell how long passengers waited across it (the next vehicle on the other side of the gap is unknown).
+    Segment 07:00-07:10 and segment 07:45-07:55: 2 + 2 headways of 300 s in both series, EWT 0.
+    (Before, 07:10 -> 07:45 counted as one 35-min actual headway against 300 + 1500 s scheduled.)
+    """
+    d = Day(DEC1)
+    kw = {"line": "33", "operator": BUS, "step_min": 3}
+    for m in range(0, 60, 5):
+        d.trip(f"t{m}", d.at(f"07:{m:02d}"), [S1, S2], cancelled=m in (15, 40), in_ist=not 20 <= m <= 35, **kw)
+    con, _ = _build(tmp_path, d)
+    t = _total(con, "line_hour", "hour = 7")
+    assert (t["hs_n"], t["hs_sum"], t["hs_sum2"]) == (4, 1200, 4 * 300**2)
+    assert (t["ha_n"], t["ha_sum"], t["ha_sum2"]) == (4, 1200, 4 * 300**2)
+
+
+def test_excess_wait_time_counts_extra_trips_inside_the_segment(tmp_path):
+    """Bus 33 every 5 min, 07:00 to 07:30, on time; 07:15 cancelled and replaced by an extra trip at 07:16.
+    Two more extra trips, at 06:40 and 07:45, fall outside the stretch the timetable covers and are left out.
+
+    Scheduled: 6 x 300 s. Actual: 07:00 05 10 16 20 25 30 -> 300 300 360 240 300 300 (same 1800 s in total).
+    """
+    d = Day(DEC1)
+    kw = {"line": "33", "operator": BUS, "step_min": 3}
+    for m in range(0, 35, 5):
+        d.trip(f"t{m}", d.at(f"07:{m:02d}"), [S1, S2], cancelled=m == 15, **kw)
+    for hhmm in ("06:40", "07:16", "07:45"):
+        d.trip(f"x{hhmm}", d.at(hhmm), [S1, S2], in_plan=False, **kw)
+    con, stats = _build(tmp_path, d)
+    assert stats["extra_trips"] == 3
+    t = _total(con, "line_hour")
+    assert (t["hs_n"], t["hs_sum"], t["hs_sum2"]) == (6, 1800, 6 * 300**2)
+    assert (t["ha_n"], t["ha_sum"], t["ha_sum2"]) == (6, 1800, 4 * 300**2 + 360**2 + 240**2)
+    assert metrics.excess_wait(t["hs_sum"], t["hs_sum2"], t["ha_sum"], t["ha_sum2"]) == pytest.approx(
+        (4 * 300**2 + 360**2 + 240**2) / 3600 - 150
+    )
 
 
 # ---------------------------------------------------------------- night, midnight and clock changes

@@ -128,9 +128,15 @@ Regeln:
   ${M.high_frequency_min_departures}-mal pro Stunde** fährt (alle 10 Minuten oder öfter). Auf selteneren Linien
   richten sich die Leute nach dem Fahrplan, und die Pünktlichkeit ist das bessere Mass.
 - **Ausgefallene Fahrten** zählen: Sie hinterlassen eine grössere Lücke, und genau das erleben die Fahrgäste.
-- **Abfahrten, über die wir nichts wissen** (keine Echtzeitdaten oder nur eine Prognose), fehlen in den geplanten
-  wie in den tatsächlichen Abständen. Sonst sähe eine Lücke in den Daten aus wie ein ausgefallenes Tram.
+- **Abfahrten, über die wir nichts wissen** (keine Echtzeitdaten oder nur eine Prognose), unterbrechen die
+  Rechnung: Wir vergleichen nur die Strecken davor und danach, und zwar die geplanten und die tatsächlichen Abstände
+  über genau dieselbe Zeit. Sonst sähe eine Lücke in den Daten aus wie ein ausgefallenes Tram. Ein Ausfall direkt
+  neben einer solchen Lücke zählt deshalb nicht: Wie lange man dort wartete, hängt am unbekannten Fahrzeug.
+- **Zusatzfahrten** zählen bei den tatsächlichen Abständen mit, wenn sie in einer solchen Strecke fuhren: Ein
+  Ersatzfahrzeug verkürzt die Wartezeit wirklich.
 - Abstände über ${M.max_headway_s / 60} Minuten (die Nachtpause) zählen nicht.
+- Für eine einzelne Stunde kann die Zahl leicht unter null liegen, weil jeder Abstand der Stunde der späteren
+  Abfahrt zugerechnet wird. Über einen ganzen Tag gleicht sich das aus.
 
 ## Wo Verspätung entsteht
 
@@ -327,9 +333,15 @@ Rules:
   direction (every 10 minutes or more often). On less frequent lines, people plan around the timetable, and punctuality
   is the better measure.
 - **Cancelled trips** count: they leave a bigger gap, which is exactly what passengers experience.
-- **Departures we know nothing about** (no real-time data, or only a forecast) are left out of both the promised and
-  the actual gaps. Otherwise a gap in the data would look like a cancelled tram.
+- **Departures we know nothing about** (no real-time data, or only a forecast) break the calculation: we compare
+  only the stretches before and after, and the promised and actual gaps over exactly the same time. Otherwise a gap
+  in the data would look like a cancelled tram. A cancellation right next to such a gap therefore does not count:
+  how long people waited there depends on the vehicle we know nothing about.
+- **Extra trips** count towards the actual gaps when they ran inside such a stretch: a replacement vehicle really
+  does shorten the wait.
 - Gaps longer than ${M.max_headway_s / 60} minutes (the night break) are ignored.
+- For a single hour the figure can be slightly below zero, because each gap counts towards the hour of the later
+  departure. Over a whole day this evens out.
 
 ## Where delay builds up
 
