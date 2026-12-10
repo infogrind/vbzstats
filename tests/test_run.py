@@ -175,3 +175,32 @@ def test_site_data_from_a_processed_day(env, tmp_path, monkeypatch):
     first = sorted(served)[0]
     slots = json.loads((out / "departures" / first[0] / f"{first[1]}.json").read_text())["slots"]
     assert slots and all(len(s) == 4 and s[2] == 0 and len(s[3]) == 1 and s[3] in "x?012345" for s in slots)
+
+
+def test_daily_catches_up_missed_days(monkeypatch):
+    """A late scheduled run must not lose a day: every day of the window not done yet is processed."""
+    from pipeline import __main__ as cli
+    from pipeline.sources import NotPublishedYet
+
+    today = dt.date(2026, 12, 10)
+    done, calls = {dt.date(2026, 12, 7)}, []
+
+    def fake_run_day(day, skip_existing=False, **kw):
+        assert skip_existing
+        calls.append(day)
+        if day == today - dt.timedelta(days=1):
+            raise NotPublishedYet("not yet")
+        return {"day": str(day), "skipped": day in done}
+
+    monkeypatch.setattr(cli, "run_day", fake_run_day)
+    monkeypatch.setattr(cli, "yesterday", lambda: today - dt.timedelta(days=1))
+    assert cli.main(["daily", "--days", "4"]) == cli.EX_TEMPFAIL  # only yesterday is missing: try again later
+    assert calls == [dt.date(2026, 12, d) for d in (6, 7, 8, 9)]
+
+    def older_missing(day, **kw):
+        if day == dt.date(2026, 12, 7):
+            raise NotPublishedYet("gone")
+        return {"day": str(day)}
+
+    monkeypatch.setattr(cli, "run_day", older_missing)
+    assert cli.main(["daily", "--days", "4"]) == 1  # an older day that cannot be fetched is an error

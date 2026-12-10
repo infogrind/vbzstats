@@ -12,14 +12,14 @@ It is built from the open Ist-Daten (actual times) published on opentransportdat
 - Phase 1 (pipeline): done; 12 months backfilled.
 - Phase 2 (metrics and aggregate tables): done.
 - Phase 3 (site): done (home, line pages, stop pages, methodology).
-- Phase 4 (polish): in progress (data budget, German and English done; accessibility next).
+- Phase 4 (polish): done (data budget, German and English, accessibility).
 
 ## Pipeline
 
 ```sh
 uv sync
 uv run python -m pipeline run --date 2026-12-01            # one operating day, local only
-uv run python -m pipeline run --upload --skip-existing      # yesterday, published (what the daily job does)
+uv run python -m pipeline daily --upload                    # every missing day of the last 7, published (the daily job)
 uv run python -m pipeline backfill --start 2025-12-05 --upload --skip-existing --prune
 ```
 
@@ -83,7 +83,7 @@ period loads the full year by day, about 850 kB), a line page 430–530 kB, a st
 | Workflow | When | What |
 |---|---|---|
 | `ci.yml` | push, PR | ruff + pytest + the site's formula tests |
-| `daily.yml` | 06:17 and 09:17 UTC, or by hand | Processes yesterday, then rebuilds the schedule and aggregates of the day 15 days back. The second run is a retry and skips if the first succeeded. |
+| `daily.yml` | 06:17, 09:17 and 15:17 UTC, or by hand | Processes every day of the last 7 that is not done yet (normally yesterday; GitHub sometimes starts scheduled runs many hours late), then rebuilds the schedule and aggregates of the day 15 days back. Runs that find nothing to do finish in seconds. "Not published yet" for yesterday is a notice, not a failure. |
 | `site.yml` | after each Daily run, on pushes to `main` that touch the site, or by hand | Builds the site data and the site, deploys to GitHub Pages. |
 | `backfill.yml` | by hand (`start`, `end`, `mode`) | One job per month, 4 in parallel. `mode`: `missing` (default) builds only what is not published, `aggregates` rebuilds all aggregates, `everything` reprocesses from the source. |
 

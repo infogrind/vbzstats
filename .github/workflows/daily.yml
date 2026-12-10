@@ -1,14 +1,17 @@
-# Process yesterday's operating day and publish it as GitHub Release assets.
+# Process the operating days of the last week that are not done yet (normally just yesterday)
+# and publish them as GitHub Release assets.
 #
-# Yesterday's Ist-Daten file is published around 03:10 UTC. The first run is at 06:17 UTC
-# (07:17 Zurich in winter, 08:17 in summer). A second run at 09:17 UTC retries if the file
-# was late, and does nothing if the first run succeeded (--skip-existing).
+# Yesterday's Ist-Daten file is published around 03:10 UTC. The runs are planned at 06:17, 09:17
+# and 15:17 UTC, but GitHub starts scheduled runs late under load (9-15 hours in December 2026),
+# sometimes after midnight. So each run catches up every missing day of the last 7 days instead of
+# only "yesterday", and a run that finds everything done finishes in seconds.
 name: Daily
 
 on:
   schedule:
     - cron: "17 6 * * *"
     - cron: "17 9 * * *"
+    - cron: "17 15 * * *"
   workflow_dispatch:
     inputs:
       date:
@@ -44,18 +47,28 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen
 
-      - name: Process the day
+      - name: Process the missing days
+        env:
+          DAY: ${{ inputs.date }}
         run: |
-          if [ -n "${{ inputs.date }}" ]; then
-            uv run python -m pipeline run --upload --date "${{ inputs.date }}"
+          rc=0
+          if [ -n "$DAY" ]; then
+            uv run python -m pipeline run --upload --date "$DAY" || rc=$?
           else
-            uv run python -m pipeline run --upload --skip-existing
+            uv run python -m pipeline daily --upload --days 7 || rc=$?
           fi
+          # 75: yesterday's file is not published yet. Normal for an early (or very late) run; the next run gets it.
+          if [ "$rc" -eq 75 ]; then
+            echo "::notice::Yesterday's Ist-Daten file is not published yet; the next run will process it."
+            exit 0
+          fi
+          exit "$rc"
 
       # GTFS sometimes only knows a day's trip ids in a version published after the day
       # (docs/data-notes.md §5). Two weeks later, rebuild that day's schedule with the best version.
+      # Once a day is enough: only in the 06:17 slot (however late it starts) and in runs started by hand.
       - name: Refresh the schedule of the day two weeks ago
-        if: ${{ !inputs.date }}
+        if: ${{ !inputs.date && (github.event_name != 'schedule' || github.event.schedule == '17 6 * * *') }}
         run: |
           day=$(TZ=Europe/Zurich date -d '15 days ago' +%F)
           uv run python -m pipeline run --upload --plan-only --date "$day" \
