@@ -364,4 +364,14 @@ site's methodology page** in plain language.
 6. **Delay added per section** uses the departure delay at both ends (the arrival delay at the last stop). It
    therefore includes the dwell time at the next stop. The delay a trip already has when it leaves its first stop is
    reported separately as "first-stop delay".
-
+7. **Planned time comes from the published timetable (GTFS)**, not from Ist-Daten's own planned columns
+   (review finding C3, 2026-12-10). The Ist planned time is sometimes the dispatch plan of the day: on 2026-12-03,
+   146 measured events differed from GTFS by more than 5 min, and GTFS was closer to the actual time in 108 of them.
+   Passengers read the published timetable, so delays are measured against it.
+8. **Times that are not credible are not counted as measured** (also C3). A measured departure more than 5 min
+   early (`IMPLAUSIBLE_EARLY_S`, not at the last stop) or any time more than 2 h late (`IMPLAUSIBLE_LATE_S`) is
+   flagged `implausible` and treated like a forecast: it ran, but we do not use its time. These are almost always a
+   vehicle that ran a different trip than the one it was logged against (on 2026-12-03, tram 5 trips running a
+   steady 20–30 min "early"). On 2026-12-03: 332 such events of 191,900 (0.17%). Effect on the city figures:
+   early departures 0.52% → 0.27%, on time 71.35% → 71.44%, and section means of −100 s and more per trip on tram 8
+   disappear.

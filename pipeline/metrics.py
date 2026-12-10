@@ -11,12 +11,18 @@ Reference time of an event
 Delay
     actual reference time - published planned minute, in seconds (data-notes §4: planned times are whole
     minutes, so a delay carries up to a minute of rounding; VBZ measures against the same minute).
+    The planned time is the published timetable (GTFS), the one passengers see. Ist-Daten's own planned
+    time is used only for extra trips, which have no GTFS time: on scheduled trips it is sometimes broken
+    (frozen at one later minute for the rest of a trip during disruptions; data-notes §10).
     At the last stop only lateness counts: an early arrival at the terminus does no harm and counts as 0.
 
 Measured
     The trip ran at that stop (present in Ist-Daten, not flagged cancelled) and the reference time has
     status REAL. Forecast (PROGNOSE), estimated (GESCHAETZT) and unknown times are never used for
     punctuality; they show up in coverage as "present but not measured".
+    Not credible, and so not measured either: a departure more than IMPLAUSIBLE_EARLY_S early, or any time
+    more than IMPLAUSIBLE_LATE_S late. These are almost always a vehicle running in another trip's slot
+    during a disruption, or a glitch, not a passenger-facing early or late departure.
 
 Punctuality (VBZ's own definition = the OFFICIAL preset)
     On time: less than 2 min late and not more than 1 min early (-60 s <= delay < 120 s).
@@ -79,6 +85,10 @@ from dataclasses import dataclass
 # the stored counts can be re-read under any preset without going back to the events.
 EDGES = (-60, 0, 60, 120, 300)
 BUCKETS = ("d_lt_m60", "d_m60_0", "d_0_60", "d_60_120", "d_120_300", "d_ge_300")
+
+# A measured time this far off the timetable is not credible (see "Measured" above).
+IMPLAUSIBLE_EARLY_S = 300  # departures only: arriving early at the last stop is normal
+IMPLAUSIBLE_LATE_S = 2 * 3600
 
 HIGH_FREQUENCY_MIN_DEPARTURES = 6  # per hour, at one stop, one line, one direction (headway <= 10 min)
 MAX_HEADWAY_S = 3600

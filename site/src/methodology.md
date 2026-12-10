@@ -9,6 +9,7 @@ const meta = await FileAttachment("data/meta.json").json();
 const lines = await FileAttachment("data/lines.json").json();
 const M = meta.metrics;
 const P = M.presets;
+const IMPL = {early: M.implausible.early_s / 60, late: M.implausible.late_s / 3600};
 const byMode = (m) => lines.filter((l) => l.mode === m).map((l) => l.line).join(", ");
 // lines that run but never send real-time data (not lines that have not started yet)
 const noDataLines = lines.filter((l) => l.scheduled && !l.has_data).map((l) => l.line);
@@ -73,8 +74,14 @@ was jemand mit einem knappen Anschluss erlebt.
   niemand das Fahrzeug verpasst.
 - **Zu frühe Abfahrten** zählen wir zusätzlich separat: Ein Fahrzeug, das mehr als ${P.official.early_s / 60} Minute
   zu früh abfährt, ist für Fahrgäste schlimmer als ein verspätetes, weil sie es verpassen.
+- Die **geplante Zeit** ist die Zeit im **veröffentlichten Fahrplan**, den auch die Fahrgäste sehen. Die
+  Echtzeitdaten enthalten manchmal einen am selben Tag geänderten internen Plan; den verwenden wir nicht.
 - Wir zählen nur **gemessene** Zeiten (siehe [Was wir messen konnten](#coverage)). Prognosen und Schätzungen
   verwenden wir nie.
+- **Unglaubwürdige Zeiten** lassen wir weg: eine Abfahrt mehr als ${IMPL.early} Minuten zu früh oder eine Zeit mehr
+  als ${IMPL.late} Stunden zu spät. Fast immer fuhr dann ein Fahrzeug eine andere Fahrt als die, unter der es
+  gemeldet war. Die Fahrt zählt als gefahren, aber ihre Zeit nicht als gemessen. Das betrifft etwa 2 von 1000
+  Abfahrten.
 - **Zusatzfahrten**, die nicht im Fahrplan stehen (von der Leitstelle eingesetzt oder Halte auf einer Umleitung),
   zählen, wenn sie gemessen wurden: Es sind echte Abfahrten, die Fahrgäste nehmen konnten.
 
@@ -272,7 +279,13 @@ connection experiences.
   there. **Arriving early at the last stop counts as on time**, because it cannot make anyone miss the vehicle.
 - **Early departures** are counted separately as well: a vehicle that leaves more than ${P.official.early_s / 60} minute
   early is worse for passengers than one that is late, because they miss it.
+- The **planned time** is the time in the **published timetable**, the one passengers see. The real-time data
+  sometimes carries an internal plan changed on the day; we do not use it.
 - We count only **measured** times (see [What we could measure](#coverage-en)). Forecasts and estimates are never used.
+- **Times that are not credible** are left out: a departure more than ${IMPL.early} minutes early, or any time more
+  than ${IMPL.late} hours late. Almost always, a vehicle then ran a different trip from the one it was logged
+  against. The trip counts as run, but its time does not count as measured. This affects about 2 in 1,000
+  departures.
 - **Extra trips** that are not in the timetable (added by the dispatchers, or stops served on a diversion) count when
   they were measured: they are real departures that passengers could take.
 

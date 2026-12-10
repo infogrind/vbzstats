@@ -301,3 +301,30 @@ def test_operator_codes_of_timetable_2027(tmp_path):
     assert stats["extra_trips"] == 0
     assert {r["operator_id"] for r in _sql(con, "SELECT DISTINCT operator_id FROM agg_line_hour")} == {BUS}
     assert _total(con, "line_hour", "line = '4'")["ev_measured"] == 3
+
+
+def test_planned_time_is_the_published_timetable(tmp_path):
+    """Ist-Daten's planned time can be frozen at a later minute during disruptions (data-notes §10); the delay
+    is measured against GTFS. A trip 30 s late everywhere stays 30 s late."""
+    d = Day(dt.date(2026, 12, 3))
+    d.trip("t", d.at("07:00"), [S1, S2, S3], delays=[30, 30, 30])
+    frozen = d.at("08:11")
+    d.ist = [(*r[:8], frozen if r[8] else None, *r[9:11], frozen if r[11] else None, *r[12:]) for r in d.ist]
+    con, stats = _build(tmp_path, d)
+    assert {r["delay_s"] for r in _sql(con, "SELECT delay_s FROM events")} == {30}
+    assert stats["implausible"] == 0
+
+
+def test_implausible_times_are_not_measured(tmp_path):
+    """A departure 20 min early or 3 h late is a vehicle in another trip's slot or a glitch: left out of
+    punctuality, counted in coverage as present but not measured. Arriving early at the terminus is normal."""
+    d = Day(dt.date(2026, 12, 3))
+    d.trip("early", d.at("07:00"), [S1, S2, S3], delays=[-1200, 0, -600])  # S1 dep 20 min early; S3 arr 10 early
+    d.trip("late", d.at("08:00"), [S1, S2, S3], delays=[0, 3 * 3600, 0])
+    con, stats = _build(tmp_path, d)
+    measured = {(r["plan_trip"], r["seq"]) for r in _sql(con, "SELECT plan_trip, seq FROM events WHERE measured")}
+    assert measured == {("early", 2), ("early", 3), ("late", 1), ("late", 3)}
+    assert stats["implausible"] == 2
+    t = _total(con, "line_hour")
+    assert (t["ev_ran"], t["ev_measured"]) == (6, 4)
+    assert t["d_lt_m60"] == 0  # the terminus arrival counts as 0, the 20-min-early departure not at all

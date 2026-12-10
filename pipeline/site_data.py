@@ -301,6 +301,7 @@ def build(days: list[dt.date], files: dict[str, list[Path]], plans: list[Path], 
             "bands": metrics.BANDS,
             "high_frequency_min_departures": metrics.HIGH_FREQUENCY_MIN_DEPARTURES,
             "max_headway_s": metrics.MAX_HEADWAY_S,
+            "implausible": {"early_s": metrics.IMPLAUSIBLE_EARLY_S, "late_s": metrics.IMPLAUSIBLE_LATE_S},
         },
     }
     for name, obj in (("meta", meta), ("lines", lines), ("stop-index", stop_index)):
