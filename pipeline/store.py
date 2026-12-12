@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import subprocess
+import time
 from pathlib import Path
 from urllib.error import HTTPError
 
@@ -20,6 +21,27 @@ ASSET_URL = "https://github.com/{repo}/releases/download/{tag}/{name}"
 
 log = logging.getLogger(__name__)
 
+# A backfill makes thousands of API calls and runs into GitHub's hourly rate limit (1,000 an hour for the
+# workflow token). Then we wait for the limit to reset and try again, instead of failing the day.
+RATE_LIMIT_TRIES = 6
+MAX_WAIT_S = 3700
+
+
+def _rate_limited(stderr: str) -> bool:
+    return "rate limit" in stderr.lower()
+
+
+def _wait_s(stderr: str, attempt: int, now: float | None = None) -> float:
+    """Seconds to wait before trying again: until the primary limit resets, or a growing pause for the
+    secondary limit (abuse detection), which has no reset time."""
+    if "secondary rate limit" not in stderr.lower():
+        r = subprocess.run(
+            ["gh", "api", "rate_limit", "--jq", ".resources.core.reset"], capture_output=True, text=True
+        )  # does not count against the limit
+        if r.returncode == 0 and r.stdout.strip().isdigit():
+            return min(MAX_WAIT_S, max(10.0, int(r.stdout) - (now or time.time()) + 10))
+    return min(MAX_WAIT_S, 60.0 * 2**attempt)
+
 
 class Releases:
     def __init__(self, repo: str | None = None):
@@ -28,16 +50,33 @@ class Releases:
 
     def _gh(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
         cmd = ["gh", *args] + (["--repo", self.repo] if self.repo else [])
-        return subprocess.run(cmd, check=check, capture_output=True, text=True)
+        for attempt in range(RATE_LIMIT_TRIES):
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode == 0 or not _rate_limited(r.stderr) or attempt == RATE_LIMIT_TRIES - 1:
+                break
+            wait = _wait_s(r.stderr, attempt)
+            log.warning("GitHub API rate limit (gh %s); waiting %.0f s", args[0:2], wait)
+            time.sleep(wait)
+        if check and r.returncode != 0:
+            raise subprocess.CalledProcessError(r.returncode, cmd, r.stdout, r.stderr)
+        return r
 
     def assets(self, tag: str) -> set[str]:
-        """Names of the assets of a release (empty if the release does not exist)."""
+        """Names of the assets of a release (empty if the release does not exist).
+        Any other error is raised: a failed lookup must not read as "nothing published"."""
         if tag not in self._assets:
             r = self._gh("release", "view", tag, "--json", "assets", check=False)
-            self._assets[tag] = {a["name"] for a in json.loads(r.stdout)["assets"]} if r.returncode == 0 else set()
+            if r.returncode == 0:
+                self._assets[tag] = {a["name"] for a in json.loads(r.stdout)["assets"]}
+            elif "not found" in r.stderr.lower():
+                self._assets[tag] = set()
+            else:
+                raise RuntimeError(f"could not list release {tag}: {r.stderr.strip()}")
         return self._assets[tag]
 
     def ensure(self, tag: str, title: str, notes: str) -> None:
+        if tag in self._assets and self._assets[tag]:
+            return  # seen with assets: it exists
         if self._gh("release", "view", tag, "--json", "tagName", check=False).returncode == 0:
             return
         r = self._gh("release", "create", tag, "--title", title, "--notes", notes, "--latest=false", check=False)
