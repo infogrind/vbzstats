@@ -41,17 +41,34 @@ def fake(monkeypatch):
     return install
 
 
+NOT_FOUND = "gh: Not Found (HTTP 404)"
+
+
 def test_rate_limit_is_waited_out(fake):
-    gh, sleeps = fake([(1, "", LIMIT), (0, '{"assets": [{"name": "a.parquet"}]}', "")])
-    assert store.Releases("o/r").assets("agg-2026-09") == {"a.parquet"}
-    assert len(gh.calls) == 2
+    gh, sleeps = fake([(1, "", LIMIT), (0, "7\n", ""), (0, "a.parquet\nb.parquet\n", "")])
+    assert store.Releases("o/r").assets("agg-2026-09") == {"a.parquet", "b.parquet"}
+    assert gh.calls[1][2] == "repos/o/r/releases/tags/agg-2026-09"
+    assert gh.calls[2][2] == "repos/o/r/releases/7/assets?per_page=100&page=1"
     assert sleeps == [40.0]  # until the reset (30 s) plus 10 s
+
+
+def test_assets_are_read_page_by_page(fake):
+    page1 = "".join(f"f{i}\n" for i in range(100))
+    gh, _ = fake([(0, "7", ""), (0, page1, ""), (0, "g\n", "")])
+    assert len(store.Releases("o/r").assets("agg-2026-09")) == 101
+    assert gh.calls[2][2].endswith("page=2")
 
 
 def test_upload_retries_after_rate_limit(fake):
     gh, sleeps = fake([(1, "", LIMIT), (1, "", LIMIT), (0, "", "")])
     store.Releases("o/r").upload("agg-2026-09", [])
     assert len(gh.calls) == 3 and len(sleeps) == 2
+
+
+def test_upload_retries_when_a_throttled_lookup_reads_as_not_found(fake):
+    gh, _ = fake([(1, "", "release not found"), (0, "7", ""), (0, "", "")])
+    store.Releases("o/r").upload("agg-2026-09", [])
+    assert [c[1] for c in gh.calls] == ["release", "api", "release"]
 
 
 def test_secondary_rate_limit_backs_off(fake):
@@ -61,17 +78,17 @@ def test_secondary_rate_limit_backs_off(fake):
 
 
 def test_missing_release_has_no_assets(fake):
-    fake([(1, "", "release not found")])
+    fake([(1, "", NOT_FOUND)])
     assert store.Releases("o/r").assets("data-2030-01") == set()
 
 
 def test_failed_lookup_is_an_error_not_an_empty_release(fake):
-    fake([(1, "", "HTTP 502: Bad Gateway")])
-    with pytest.raises(RuntimeError, match="could not list release"):
+    fake([(1, "", "gh: Bad Gateway (HTTP 502)")])
+    with pytest.raises(RuntimeError, match="could not look up release"):
         store.Releases("o/r").assets("data-2026-12")
 
 
 def test_gives_up_after_repeated_rate_limits(fake):
     fake([(1, "", LIMIT)] * store.RATE_LIMIT_TRIES)
-    with pytest.raises(RuntimeError, match="could not list release"):
+    with pytest.raises(RuntimeError, match="could not look up release"):
         store.Releases("o/r").assets("data-2026-12")
