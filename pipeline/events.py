@@ -45,7 +45,17 @@ def connect() -> duckdb.DuckDBPyConnection:
 
 
 def _scope_values() -> str:
-    return ", ".join(f"('{op}', '{line}')" for op, line in sorted(config.CITY_SCOPE))
+    return ", ".join(f"('{line}')" for line in config.CITY_LINES)
+
+
+def _in_scope(path: Path, columns: str) -> str:
+    """Rows of the city network, with both VBZ operator codes read as one (config.VBZ_OPERATOR): the trams moved
+    from 85:3849 to 85:849 with timetable year 2027, and Ist-Daten and GTFS need not switch on the same day."""
+    ops = ", ".join(f"'{o}'" for o in config.OPERATOR_IDS)
+    cols = columns.replace("operator_id", f"'{config.VBZ_OPERATOR}' AS operator_id")
+    return (
+        f"SELECT {cols} FROM read_parquet('{path}') WHERE operator_id IN ({ops}) AND line IN (SELECT line FROM scope)"
+    )
 
 
 def _local(ts: str) -> str:
@@ -54,29 +64,23 @@ def _local(ts: str) -> str:
 
 def build(con: duckdb.DuckDBPyConnection, ist: Path, plan: Path, day: dt.date) -> dict:
     """Create tables events, trips and extra_trips in `con`. Returns counts for the log."""
-    con.execute(f"CREATE OR REPLACE TEMP TABLE scope(operator_id VARCHAR, line VARCHAR); "
-                f"INSERT INTO scope VALUES {_scope_values()}")  # fmt: skip
-    con.execute(
-        f"""CREATE OR REPLACE TEMP TABLE ist AS
-            SELECT {IST_COLUMNS} FROM read_parquet('{ist}') SEMI JOIN scope USING (operator_id, line)"""
-    )
-    con.execute(
-        f"""CREATE OR REPLACE TEMP TABLE plan AS
-            SELECT {PLAN_COLUMNS} FROM read_parquet('{plan}') SEMI JOIN scope USING (operator_id, line)"""
-    )
+    con.execute(f"CREATE OR REPLACE TEMP TABLE scope(line VARCHAR); INSERT INTO scope VALUES {_scope_values()}")
+    con.execute(f"CREATE OR REPLACE TEMP TABLE ist AS {_in_scope(ist, IST_COLUMNS)}")
+    con.execute(f"CREATE OR REPLACE TEMP TABLE plan AS {_in_scope(plan, PLAN_COLUMNS)}")
     _link_trips(con)
     _directions(con)
     _events(con, day)
     _trips(con)
     return dict(
         zip(
-            ("plan_trips", "linked_by_id", "linked_by_signature", "extra_trips", "excluded_events"),
+            ("plan_trips", "linked_by_id", "linked_by_signature", "extra_trips", "excluded_events", "implausible"),
             con.sql(
                 """SELECT (SELECT count(*) FROM trips),
                           (SELECT count(*) FROM link WHERE how = 'id'),
                           (SELECT count(*) FROM link WHERE how = 'signature'),
                           (SELECT count(*) FROM extra_trips),
-                          (SELECT count(*) FROM events WHERE excluded)"""
+                          (SELECT count(*) FROM events WHERE excluded),
+                          (SELECT count(*) FROM events WHERE implausible AND NOT excluded)"""
             ).fetchall()[0],
             strict=True,
         )
@@ -152,6 +156,8 @@ def _events(con: duckdb.DuckDBPyConnection, day: dt.date) -> None:
     # On clock-change nights GTFS counts elapsed time, but the night network runs by the wall clock: after
     # 02:00 the two disagree by an hour (data-notes §9.2), so that part of the night is left out.
     change_night = "true" if is_clock_change_night(day) else "false"
+    plausible = (f"(delay_raw <= {metrics.IMPLAUSIBLE_LATE_S} "
+                 f"AND (is_last OR delay_raw >= -{metrics.IMPLAUSIBLE_EARLY_S}))")  # fmt: skip
     con.execute(
         f"""
         CREATE OR REPLACE TEMP TABLE ev AS
@@ -165,7 +171,7 @@ def _events(con: duckdb.DuckDBPyConnection, day: dt.date) -> None:
                p.trip_id AS plan_trip, p.ist_trip, p.how AS link,
                p.stop_uic, p.stop_seq AS seq, p.is_first, p.is_last,
                p.plan_arr AS gtfs_arr, p.plan_dep AS gtfs_dep,
-               coalesce(i.plan_arr, p.plan_arr) AS plan_arr, coalesce(i.plan_dep, p.plan_dep) AS plan_dep,
+               p.plan_arr, p.plan_dep,  -- the published timetable (metrics: Delay)
                i.act_arr, i.act_dep, i.arr_status, i.dep_status,
                i.row_in_file IS NOT NULL AS present,
                coalesce(i.is_cancelled, false) AS cancelled,
@@ -202,13 +208,15 @@ def _events(con: duckdb.DuckDBPyConnection, day: dt.date) -> None:
         CREATE OR REPLACE TABLE events AS
         WITH e AS (
             SELECT *,
-                   ran AND ref_status = 'REAL' AND act_ref IS NOT NULL AND plan_ref IS NOT NULL AS measured,
+                   ran AND ref_status = 'REAL' AND act_ref IS NOT NULL AND plan_ref IS NOT NULL AS timed,
                    date_diff('second', plan_ref, act_ref) AS delay_raw,
                    hour({_local("sched_ref")}) + 24 * date_diff('day', DATE '{day}', {_local("sched_ref")}::DATE)
                        AS hour,
                    dst_ambiguous OR {ambiguous("act_ref")} AS dst_excluded
             FROM ev_ref)
-        SELECT * EXCLUDE (delay_raw, dst_excluded),
+        SELECT * EXCLUDE (delay_raw, dst_excluded, timed),
+               timed AND NOT {plausible} AS implausible,
+               timed AND {plausible} AS measured,
                dst_excluded OR ({change_night} AND hour >= 26) AS excluded,
                CASE WHEN measured THEN delay_raw END AS delay_s,
                CASE WHEN measured THEN CASE WHEN is_last THEN greatest(delay_raw, 0) ELSE delay_raw END END

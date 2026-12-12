@@ -24,7 +24,8 @@ export default {
   root: "src",
   pages: [
     {name: "VBZ", path: "/"},
-    {name: "Methodik / Methodology", path: "/methodology"}
+    {name: "Methodik / Methodology", path: "/methodology"},
+    {name: "Was ist neu / What's new", path: "/changelog"}
   ],
   dynamicPaths: dynamicPaths(),
   theme: ["air", "near-midnight"],
@@ -55,9 +56,12 @@ export default {
   <button type="button" class="lang-switch" data-lang="en" data-to="de" lang="de">Deutsch</button>
 </nav>`;
   },
-  footer: `<span data-lang="de">Daten: <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> (Ist-Daten v2, GTFS), täglich aktualisiert.
+  footer: ({path}) => {
+    const up = "../".repeat(path.split("/").length - 2) || "./";
+    return `<span data-lang="de">Daten: <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> (Ist-Daten v2, GTFS), täglich aktualisiert. <a href="${up}changelog">Was ist neu</a>.
 Quellcode: <a href="https://github.com/infogrind/vbzstats">github.com/infogrind/vbzstats</a>.</span>
-<span data-lang="en">Data: <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> (Ist-Daten v2, GTFS), updated daily.
-Source code: <a href="https://github.com/infogrind/vbzstats">github.com/infogrind/vbzstats</a>.</span>`,
+<span data-lang="en">Data: <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> (Ist-Daten v2, GTFS), updated daily. <a href="${up}changelog">What’s new</a>.
+Source code: <a href="https://github.com/infogrind/vbzstats">github.com/infogrind/vbzstats</a>.</span>`;
+  },
   preserveExtension: false
 };

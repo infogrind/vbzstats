@@ -75,6 +75,7 @@ export function figures(s, M, preset) {
   const early = add(bucketRange(M, -Infinity, -preset.early_s));
   const swt = div(s.hs_sum2, 2 * s.hs_sum);
   const awt = div(s.ha_sum2, 2 * s.ha_sum);
+  const known = s.trips_sched - s.trips_no_data > 0;
   return {
     measured,
     onTime: div(add(bucketRange(M, -preset.early_s, preset.late_s)), measured),
@@ -82,8 +83,9 @@ export function figures(s, M, preset) {
     late: div(add(bucketRange(M, preset.late_s, preset.very_late_s)), measured),
     veryLate: div(add(bucketRange(M, preset.very_late_s, Infinity)), measured),
     earlyDepartures: div(early, s.m_dep),
-    cancelled: div(s.trips_cancelled, s.trips_sched),
-    partial: div(s.trips_partial, s.trips_sched),
+    // no trip with any real-time data (line 23, or a line on days its data is missing): we cannot tell, so no figure
+    cancelled: known ? div(s.trips_cancelled, s.trips_sched) : null,
+    partial: known ? div(s.trips_partial, s.trips_sched) : null,
     tripsNoData: div(s.trips_no_data, s.trips_sched),
     ewt: swt == null || awt == null ? null : awt - swt,
     // coverage of the scheduled stop events: these four add up to 1
@@ -169,4 +171,20 @@ export function dayType(day) {
 
 export function clock(minute) {
   return `${String(Math.floor(minute / 60) % 24).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+}
+
+// The operating day and the minute (counted from its midnight, so 00:30 is 1470) that a clock time belongs to.
+// Day lines start their day at 04:00; night lines run until about 05:00, so for them anything before 06:00
+// belongs to the night before.
+export function serviceTime(day, hhmm, night = false) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h < (night ? 6 : 4) ? {day: addDays(day, -1), minute: (h + 24) * 60 + m} : {day, minute: h * 60 + m};
+}
+
+// A "regular" departure is scheduled on at least 3 days of the selection, or on every matching day when the
+// period has fewer (7 days hold one Saturday and one Sunday).
+export function regularMinDays(from, to, type) {
+  let n = 0;
+  for (let d = from; d <= to && n < 3; d = addDays(d, 1)) if (dayType(d) === type) n++;
+  return Math.max(1, n);
 }

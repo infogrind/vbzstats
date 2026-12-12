@@ -5,7 +5,7 @@ title: Line at stop
 ```js
 import {t} from "../../components/strings.js";
 import {pct} from "../../components/format.js";
-import {departureRows, departureSlots, dayType, DAY_TYPES, clock} from "../../components/metrics.js";
+import {departureRows, departureSlots, dayType, DAY_TYPES, clock, serviceTime, regularMinDays} from "../../components/metrics.js";
 import {param, dateParam, syncUrl, query, periodRange, DEFAULTS} from "../../components/state.js";
 import {departuresChart} from "../../components/charts.js";
 ```
@@ -33,12 +33,19 @@ if (line.mode === "night") display(html`<div class="card coverage-note"><p>${t.n
 
 ```js
 const now = new Date().toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit", timeZone: "Europe/Zurich"});
-const todayType = dayType(new Date().toLocaleDateString("sv-SE", {timeZone: "Europe/Zurich"}));
+const night = line.mode === "night";
+// after midnight it is still the evening before: at 01:30 on a Sunday the night buses run Saturday's timetable
+const todayType = dayType(serviceTime(new Date().toLocaleDateString("sv-SE", {timeZone: "Europe/Zurich"}), now, night).day);
 const dirKeys = served.directions;
 const periodInput = Inputs.radio(Object.keys(t.periods), {label: t.period, format: (k) => t.periods[k], value: param("period", Object.keys(t.periods), DEFAULTS.period)});
 const thInput = Inputs.radio(Object.keys(t.thresholds), {label: t.threshold, format: (k) => t.thresholds[k], value: param("th", Object.keys(t.thresholds), DEFAULTS.th)});
 const dirInput = Inputs.radio(dirKeys, {label: t.direction, format: (k) => t.towards(line.directions[k] ?? "?"), value: param("dir", dirKeys, dirKeys[0])});
-const daysInput = Inputs.radio(DAY_TYPES, {label: t.days, format: (k) => t.dayTypes[k], value: param("days", DAY_TYPES, todayType)});
+// only the day types the line runs on here: night buses run Friday and Saturday nights, and on a Sunday only
+// before a public holiday, so at least 3 such days in the data
+const runDays = d3.rollup(deps, (v) => new Set(v.map((r) => r.day)).size, (r) => dayType(r.day));
+const regular = DAY_TYPES.filter((k) => (runDays.get(k) ?? 0) >= 3);
+const dayTypes = regular.length ? regular : DAY_TYPES;
+const daysInput = Inputs.radio(dayTypes, {label: t.days, format: (k) => t.dayTypes[k], value: param("days", dayTypes, dayTypes.includes(todayType) ? todayType : dayTypes.at(-1))});
 const atParam = param("at", null, null);
 const atInput = Inputs.text({label: t.around, type: "time", value: atParam && /^\d\d:\d\d$/.test(atParam) ? atParam : now});
 display(html`<div class="controls">${dirInput}${daysInput}${atInput}${periodInput}${thInput}</div>`);
@@ -63,10 +70,9 @@ const [from, to] = periodRange(period, meta, custom?.from || null, custom?.to ||
 const preset = {...M.presets[th], name: th};
 syncUrl({period, from: period === "custom" ? from : null, to: period === "custom" ? to : null, th, dir, days, at}, DEFAULTS);
 const rows = deps.filter((r) => r.day >= from && r.day <= to && String(r.direction_id) === dir && dayType(r.day) === days);
-// regular departures only: scheduled on at least 3 days of the selection
-const slots = departureSlots(rows, M, preset).filter((s) => s.days >= 3);
-const [h, m] = (at || now).split(":").map(Number);
-const atMinute = h * 60 + m + (h < 4 ? 24 * 60 : 0); // 00:30 belongs to the evening before
+// regular departures only: scheduled on at least 3 days of the selection (fewer if the period has fewer such days)
+const slots = departureSlots(rows, M, preset).filter((s) => s.days >= regularMinDays(from, to, days));
+const atMinute = serviceTime(to, at || now, night).minute; // 00:30 belongs to the evening before
 const nearest = slots.length ? slots.reduce((a, b) => (Math.abs(b.minute - atMinute) < Math.abs(a.minute - atMinute) ? b : a)) : null;
 const span = [atMinute - 30, atMinute + 30];
 const around = slots.filter((s) => s.minute >= span[0] && s.minute <= span[1]);
@@ -74,8 +80,10 @@ const cov = rows.reduce((c, r) => ({days: c.days + 1, measured: c.measured + (r.
 const dirName = line.directions[dir] ?? "?";
 ```
 
-<div class="verdict">${nearest && Math.abs(nearest.minute - atMinute) <= 30 && nearest.known
-  ? html`${t.stopVerdict(line, stop.name, dirName, nearest, days)} <span class="muted">${t.stopVerdictDetail(nearest)}</span>`
+<div class="verdict">${nearest && Math.abs(nearest.minute - atMinute) <= 30
+  ? nearest.known
+    ? html`${t.stopVerdict(line, stop.name, dirName, nearest, days)} <span class="muted">${t.stopVerdictDetail(nearest)}</span>`
+    : t.notMeasuredDeparture(clock(nearest.minute))
   : html`${t.noDeparture}${slots.length ? html` <span class="muted">${t.runsBetween(slots[0].minute, slots[slots.length - 1].minute)}</span>` : ""}`}</div>
 
 <p class="muted small">${t.stopRule} ${t.thresholdHelp(M.presets)}</p>

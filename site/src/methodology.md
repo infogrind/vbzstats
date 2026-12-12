@@ -9,8 +9,11 @@ const meta = await FileAttachment("data/meta.json").json();
 const lines = await FileAttachment("data/lines.json").json();
 const M = meta.metrics;
 const P = M.presets;
+const IMPL = {early: M.implausible.early_s / 60, late: M.implausible.late_s / 3600};
 const byMode = (m) => lines.filter((l) => l.mode === m).map((l) => l.line).join(", ");
-const noData = (and) => lines.filter((l) => !l.has_data).map((l) => l.line).join(` ${and} `);
+// lines that run but never send real-time data (not lines that have not started yet)
+const noDataLines = lines.filter((l) => l.scheduled && !l.has_data).map((l) => l.line);
+const noData = (and) => noDataLines.join(` ${and} `);
 document.title = t.pageTitle(t.methodologyTitle);
 ```
 
@@ -22,7 +25,8 @@ document.title = t.pageTitle(t.methodologyTitle);
 
 Diese Seite zeigt, wie pünktlich und zuverlässig die Trams und Busse der VBZ waren, und zwar nur mit offenen Daten.
 Hier steht, was jede Zahl bedeutet, woher die Daten kommen, was wir weglassen und warum. Wenn etwas unklar ist oder
-falsch aussieht, [melden Sie es bitte](https://github.com/infogrind/vbzstats/issues).
+falsch aussieht, [melden Sie es bitte](https://github.com/infogrind/vbzstats/issues). Was wir zuletzt geändert
+haben, steht unter [Was ist neu](./changelog).
 
 ## Woher die Daten kommen
 
@@ -47,7 +51,11 @@ Nicht dabei sind die Regionalbusse der VBZ (dreistellige Nummern), die vor allem
 die Nachtlinien, für die dasselbe gilt (N16, N30, N34, N36, N79, N91). Diese Liste ist von Hand festgelegt und wird
 bei jedem Fahrplanwechsel im Dezember geprüft.
 
-Die Linien ${noData("und")} liefern gar keine Echtzeitdaten. Sie sind aufgeführt, aber wir können sie nicht messen.
+Zum Fahrplanwechsel am 13. Dezember 2026: Neu sind der Bus 43 und der Nachtbus N80. Der Bus 73 und der Nachtbus N8
+fallen weg, und das Tram 12 fährt ab dann für die Verkehrsbetriebe Glattal (VBG), nicht mehr für die VBZ. Diese drei
+Linien zeigen wir weiter, mit ihren Daten bis zum Wechsel.
+
+${noDataLines.length === 1 ? `Die Linie ${noData("und")} liefert gar keine Echtzeitdaten. Sie ist aufgeführt, aber wir können sie nicht messen.` : `Die Linien ${noData("und")} liefern gar keine Echtzeitdaten. Sie sind aufgeführt, aber wir können sie nicht messen.`}
 
 ## Pünktlich
 
@@ -67,8 +75,14 @@ was jemand mit einem knappen Anschluss erlebt.
   niemand das Fahrzeug verpasst.
 - **Zu frühe Abfahrten** zählen wir zusätzlich separat: Ein Fahrzeug, das mehr als ${P.official.early_s / 60} Minute
   zu früh abfährt, ist für Fahrgäste schlimmer als ein verspätetes, weil sie es verpassen.
+- Die **geplante Zeit** ist die Zeit im **veröffentlichten Fahrplan**, den auch die Fahrgäste sehen. Die
+  Echtzeitdaten enthalten manchmal einen am selben Tag geänderten internen Plan; den verwenden wir nicht.
 - Wir zählen nur **gemessene** Zeiten (siehe [Was wir messen konnten](#coverage)). Prognosen und Schätzungen
   verwenden wir nie.
+- **Unglaubwürdige Zeiten** lassen wir weg: eine Abfahrt mehr als ${IMPL.early} Minuten zu früh oder eine Zeit mehr
+  als ${IMPL.late} Stunden zu spät. Fast immer fuhr dann ein Fahrzeug eine andere Fahrt als die, unter der es
+  gemeldet war. Die Fahrt zählt als gefahren, aber ihre Zeit nicht als gemessen. Das betrifft etwa 2 von 1000
+  Abfahrten.
 - **Zusatzfahrten**, die nicht im Fahrplan stehen (von der Leitstelle eingesetzt oder Halte auf einer Umleitung),
   zählen, wenn sie gemessen wurden: Es sind echte Abfahrten, die Fahrgäste nehmen konnten.
 
@@ -115,9 +129,15 @@ Regeln:
   ${M.high_frequency_min_departures}-mal pro Stunde** fährt (alle 10 Minuten oder öfter). Auf selteneren Linien
   richten sich die Leute nach dem Fahrplan, und die Pünktlichkeit ist das bessere Mass.
 - **Ausgefallene Fahrten** zählen: Sie hinterlassen eine grössere Lücke, und genau das erleben die Fahrgäste.
-- **Abfahrten, über die wir nichts wissen** (keine Echtzeitdaten oder nur eine Prognose), fehlen in den geplanten
-  wie in den tatsächlichen Abständen. Sonst sähe eine Lücke in den Daten aus wie ein ausgefallenes Tram.
+- **Abfahrten, über die wir nichts wissen** (keine Echtzeitdaten oder nur eine Prognose), unterbrechen die
+  Rechnung: Wir vergleichen nur die Strecken davor und danach, und zwar die geplanten und die tatsächlichen Abstände
+  über genau dieselbe Zeit. Sonst sähe eine Lücke in den Daten aus wie ein ausgefallenes Tram. Ein Ausfall direkt
+  neben einer solchen Lücke zählt deshalb nicht: Wie lange man dort wartete, hängt am unbekannten Fahrzeug.
+- **Zusatzfahrten** zählen bei den tatsächlichen Abständen mit, wenn sie in einer solchen Strecke fuhren: Ein
+  Ersatzfahrzeug verkürzt die Wartezeit wirklich.
 - Abstände über ${M.max_headway_s / 60} Minuten (die Nachtpause) zählen nicht.
+- Für eine einzelne Stunde kann die Zahl leicht unter null liegen, weil jeder Abstand der Stunde der späteren
+  Abfahrt zugerechnet wird. Über einen ganzen Tag gleicht sich das aus.
 
 ## Wo Verspätung entsteht
 
@@ -219,7 +239,8 @@ verarbeiteten Daten selbst liegen auf [GitHub](https://github.com/infogrind/vbzs
 
 This site shows how punctual and reliable VBZ's trams and buses were, using only open data. This page explains
 what every number means, where the data comes from, what we leave out and why. If something here is unclear or
-looks wrong, please [open an issue](https://github.com/infogrind/vbzstats/issues).
+looks wrong, please [open an issue](https://github.com/infogrind/vbzstats/issues). What we changed recently is
+listed under [What’s new](./changelog).
 
 ## Where the data comes from
 
@@ -243,7 +264,11 @@ We cover VBZ's **city network**:
 We leave out VBZ's regional buses (three-digit numbers), which run mostly outside the city, and the night lines
 that do (N16, N30, N34, N36, N79, N91). This list is fixed by hand and checked at every timetable change in December.
 
-Lines ${noData("and")} have no real-time data at all. They are listed, but we cannot measure them.
+At the timetable change on 13 December 2026, bus 43 and night bus N80 are new. Bus 73 and night bus N8 end, and
+tram 12 is run by Verkehrsbetriebe Glattal (VBG) instead of VBZ from then on. We keep showing these three lines,
+with their data up to the change.
+
+${noDataLines.length === 1 ? `Line ${noData("and")} has no real-time data at all. It is listed, but we cannot measure it.` : `Lines ${noData("and")} have no real-time data at all. They are listed, but we cannot measure them.`}
 
 ## On time
 
@@ -262,7 +287,13 @@ connection experiences.
   there. **Arriving early at the last stop counts as on time**, because it cannot make anyone miss the vehicle.
 - **Early departures** are counted separately as well: a vehicle that leaves more than ${P.official.early_s / 60} minute
   early is worse for passengers than one that is late, because they miss it.
+- The **planned time** is the time in the **published timetable**, the one passengers see. The real-time data
+  sometimes carries an internal plan changed on the day; we do not use it.
 - We count only **measured** times (see [What we could measure](#coverage-en)). Forecasts and estimates are never used.
+- **Times that are not credible** are left out: a departure more than ${IMPL.early} minutes early, or any time more
+  than ${IMPL.late} hours late. Almost always, a vehicle then ran a different trip from the one it was logged
+  against. The trip counts as run, but its time does not count as measured. This affects about 2 in 1,000
+  departures.
 - **Extra trips** that are not in the timetable (added by the dispatchers, or stops served on a diversion) count when
   they were measured: they are real departures that passengers could take.
 
@@ -304,9 +335,15 @@ Rules:
   direction (every 10 minutes or more often). On less frequent lines, people plan around the timetable, and punctuality
   is the better measure.
 - **Cancelled trips** count: they leave a bigger gap, which is exactly what passengers experience.
-- **Departures we know nothing about** (no real-time data, or only a forecast) are left out of both the promised and
-  the actual gaps. Otherwise a gap in the data would look like a cancelled tram.
+- **Departures we know nothing about** (no real-time data, or only a forecast) break the calculation: we compare
+  only the stretches before and after, and the promised and actual gaps over exactly the same time. Otherwise a gap
+  in the data would look like a cancelled tram. A cancellation right next to such a gap therefore does not count:
+  how long people waited there depends on the vehicle we know nothing about.
+- **Extra trips** count towards the actual gaps when they ran inside such a stretch: a replacement vehicle really
+  does shorten the wait.
 - Gaps longer than ${M.max_headway_s / 60} minutes (the night break) are ignored.
+- For a single hour the figure can be slightly below zero, because each gap counts towards the hour of the later
+  departure. Over a whole day this evens out.
 
 ## Where delay builds up
 

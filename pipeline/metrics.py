@@ -11,12 +11,18 @@ Reference time of an event
 Delay
     actual reference time - published planned minute, in seconds (data-notes §4: planned times are whole
     minutes, so a delay carries up to a minute of rounding; VBZ measures against the same minute).
+    The planned time is the published timetable (GTFS), the one passengers see. Ist-Daten's own planned
+    time is used only for extra trips, which have no GTFS time: on scheduled trips it is sometimes broken
+    (frozen at one later minute for the rest of a trip during disruptions; data-notes §10).
     At the last stop only lateness counts: an early arrival at the terminus does no harm and counts as 0.
 
 Measured
     The trip ran at that stop (present in Ist-Daten, not flagged cancelled) and the reference time has
     status REAL. Forecast (PROGNOSE), estimated (GESCHAETZT) and unknown times are never used for
     punctuality; they show up in coverage as "present but not measured".
+    Not credible, and so not measured either: a departure more than IMPLAUSIBLE_EARLY_S early, or any time
+    more than IMPLAUSIBLE_LATE_S late. These are almost always a vehicle running in another trip's slot
+    during a disruption, or a glitch, not a passenger-facing early or late departure.
 
 Punctuality (VBZ's own definition = the OFFICIAL preset)
     On time: less than 2 min late and not more than 1 min early (-60 s <= delay < 120 s).
@@ -43,9 +49,14 @@ Excess wait time (EWT), high-frequency service only
     - A cell (stop, line, direction, hour of the day) is high-frequency if it has at least 6 scheduled
       departures (headway 10 min or less). Only such cells contribute.
     - Cancelled trips are missing from the actual series and so widen its headways.
-    - Departures whose fate we do not know (no data, or not measured) are dropped from both series,
-      so missing real-time data does not look like a cancellation.
-    - Headways over 60 min (overnight breaks) are ignored.
+    - Departures whose fate we do not know (no data, or not measured) cut the day into segments, and both
+      series cover exactly the same segments, so missing real-time data does not look like a cancellation.
+      A cancelled departure at either end of a segment is dropped (the wait across it depends on a vehicle
+      we know nothing about). Details: aggregate._headways.
+    - Measured extra trips inside a segment count in the actual series (a replacement vehicle shortens the wait).
+    - Scheduled gaps over 60 min (overnight breaks) end a segment.
+    - Each headway counts towards the hour of its later departure, so a single hour can show a slightly
+      negative EWT; over a day the two series cover the same time and this evens out.
 
 Delay added per section
     For consecutive stops n -> n+1 of a scheduled trip, both measured: delay(n+1) - delay(n), using the raw
@@ -79,6 +90,10 @@ from dataclasses import dataclass
 # the stored counts can be re-read under any preset without going back to the events.
 EDGES = (-60, 0, 60, 120, 300)
 BUCKETS = ("d_lt_m60", "d_m60_0", "d_0_60", "d_60_120", "d_120_300", "d_ge_300")
+
+# A measured time this far off the timetable is not credible (see "Measured" above).
+IMPLAUSIBLE_EARLY_S = 300  # departures only: arriving early at the last stop is normal
+IMPLAUSIBLE_LATE_S = 2 * 3600
 
 HIGH_FREQUENCY_MIN_DEPARTURES = 6  # per hour, at one stop, one line, one direction (headway <= 10 min)
 MAX_HEADWAY_S = 3600

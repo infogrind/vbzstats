@@ -81,7 +81,7 @@ const weekly = spanDays(from, to) > 45;
 
 <p class="muted small">${t.bandHelp} ${t.thresholdHelp(M.presets)}</p>
 
-<div class="verdict">${t.verdict(city, preset, t.periodLabel(period, from, to))}</div>
+<div class="verdict">${city.measured ? t.verdict(city, preset, t.periodLabel(period, from, to)) : t.noMeasurements}</div>
 
 <div class="grid grid-cols-4 tiles">
   <div class="card tile"><h2>${t.onTime}</h2><div class="big">${pct(city.onTime)}</div><p>${t.onTimeExplain(city, preset)}</p></div>
@@ -135,12 +135,10 @@ const ranked = lines
       .map(([k, g]) => ({date: new Date(k), value: g.onTime}));
     return {...l, f, spark};
   });
-const order = {
-  onTime: (a, b) => (b.f.onTime ?? -1) - (a.f.onTime ?? -1),
-  cancelled: (a, b) => (a.f.cancelled ?? 1) - (b.f.cancelled ?? 1),
-  ewt: (a, b) => (a.f.ewt ?? Infinity) - (b.f.ewt ?? Infinity),
-  line: () => 0
-}[sort];
+// best first; lines without a figure (no data, or no frequent service) always last
+const by = (key, sign) => (a, b) =>
+  (a.f[key] == null) - (b.f[key] == null) || (a.f[key] == null ? 0 : sign * (a.f[key] - b.f[key]));
+const order = {onTime: by("onTime", -1), cancelled: by("cancelled", 1), ewt: by("ewt", 1), line: () => 0}[sort];
 ranked.sort(order);
 const sparkDomain = [Math.min(0.5, d3.min(ranked.flatMap((l) => l.spark), (d) => d.value) ?? 0.5), 1];
 const link = (l) => `./lines/${encodeURIComponent(l.line)}${query(state, DEFAULTS)}`;
@@ -166,7 +164,7 @@ const link = (l) => `./lines/${encodeURIComponent(l.line)}${query(state, DEFAULT
     </tr>`
   : html`<tr class="muted">
       <td><a class="badge ${l.mode}" href=${link(l)}>${l.line}</a></td>
-      <td colspan="5">${l.has_data ? t.noMeasuredInPeriod : t.noData}</td>
+      <td colspan="5">${!l.scheduled ? t.notStarted : l.has_data ? t.noMeasuredInPeriod : t.noData}</td>
       <td class="num">${pct(l.f.measuredOfSched ?? 0)}</td>
     </tr>`)}</tbody>
 </table>

@@ -35,7 +35,7 @@ display(html`<p><a href=${`../${query({...Object.fromEntries(new URLSearchParams
 <p class="lead">${Object.values(line.directions).join(" ↔ ")}</p>
 
 ```js
-if (!line.has_data) display(html`<div class="card coverage-note"><p>${t.noDataLine}</p></div>`);
+if (!line.has_data) display(html`<div class="card coverage-note"><p>${line.scheduled ? t.noDataLine : t.notStartedLine}</p></div>`);
 if (line.mode === "night") display(html`<div class="card coverage-note"><p>${t.nightNote}</p></div>`);
 ```
 
@@ -75,12 +75,15 @@ const weekly = spanDays(from, to) > 45;
 
 <div class="verdict">${f.measured ? t.lineVerdict(f, t.periodLabel(period, from, to)) : t.noMeasurements}</div>
 
-<div class="grid grid-cols-4 tiles">
+```js
+// the four headline figures; a line with nothing measured has only the notes above
+if (f.measured) display(html`<div class="grid grid-cols-4 tiles">
   <div class="card tile"><h2>${t.onTime}</h2><div class="big">${pct(f.onTime)}</div><p>${t.onTimeExplain(f, preset)}</p></div>
   <div class="card tile"><h2>${t.veryLate}</h2><div class="big">${pct(f.veryLate, 1)}</div><p>${t.veryLateExplain(f)}</p></div>
   <div class="card tile"><h2>${t.cancelled}</h2><div class="big">${pct(f.cancelled, 1)}</div><p>${t.cancelledExplain(f)}</p></div>
   <div class="card tile"><h2>${t.extraWait}</h2><div class="big">${seconds(f.ewt)}</div><p>${t.ewtExplain(f)}</p></div>
-</div>
+</div>`);
+```
 
 <div class="card">
   <h2>${t.distribution}</h2>

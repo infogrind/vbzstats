@@ -148,6 +148,7 @@ def test_site_data_from_a_processed_day(env, tmp_path, monkeypatch):
     lines = {line["line"]: line for line in json.loads((out / "lines.json").read_text())}
     assert lines["4"]["has_data"] and lines["4"]["mode"] == "tram"
     assert not lines["N1"]["has_data"] and lines["N1"]["mode"] == "night"
+    assert lines["4"]["scheduled"] and not lines["N1"]["scheduled"]  # N1 has no trips in the fixture: not started
     assert meta["home"] == {"recent_from": "2026-11-02", "weeks": ["2026-12-07", "2026-11-29"]}  # no whole week
     line4 = json.loads((out / "lines" / "4.json").read_text())
     assert set(line4) == {"hours", "sections", "sequences", "served", "stops", "routes", "runtimes"}
@@ -174,3 +175,32 @@ def test_site_data_from_a_processed_day(env, tmp_path, monkeypatch):
     first = sorted(served)[0]
     slots = json.loads((out / "departures" / first[0] / f"{first[1]}.json").read_text())["slots"]
     assert slots and all(len(s) == 4 and s[2] == 0 and len(s[3]) == 1 and s[3] in "x?012345" for s in slots)
+
+
+def test_daily_catches_up_missed_days(monkeypatch):
+    """A late scheduled run must not lose a day: every day of the window not done yet is processed."""
+    from pipeline import __main__ as cli
+    from pipeline.sources import NotPublishedYet
+
+    today = dt.date(2026, 12, 10)
+    done, calls = {dt.date(2026, 12, 7)}, []
+
+    def fake_run_day(day, skip_existing=False, **kw):
+        assert skip_existing
+        calls.append(day)
+        if day == today - dt.timedelta(days=1):
+            raise NotPublishedYet("not yet")
+        return {"day": str(day), "skipped": day in done}
+
+    monkeypatch.setattr(cli, "run_day", fake_run_day)
+    monkeypatch.setattr(cli, "yesterday", lambda: today - dt.timedelta(days=1))
+    assert cli.main(["daily", "--days", "4"]) == cli.EX_TEMPFAIL  # only yesterday is missing: try again later
+    assert calls == [dt.date(2026, 12, d) for d in (6, 7, 8, 9)]
+
+    def older_missing(day, **kw):
+        if day == dt.date(2026, 12, 7):
+            raise NotPublishedYet("gone")
+        return {"day": str(day)}
+
+    monkeypatch.setattr(cli, "run_day", older_missing)
+    assert cli.main(["daily", "--days", "4"]) == 1  # an older day that cannot be fetched is an error

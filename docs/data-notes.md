@@ -133,6 +133,13 @@ The same two IDs and abbreviations appear on all five days checked, including a 
 
 **So "VBZ" = `BETREIBER_ID IN ('85:849', '85:3849')`.** In GTFS these are `agency_id` `849` and `3849`.
 
+**Timetable year 2027 (from 2026-12-13).** The GTFS feed `gtfs_fp2027_20261202` has no agency `3849` any more:
+every VBZ line, trams included (`route_desc` `T`), is listed under `849`. Tram 12 moves to VBG (`773`).
+Whether Ist-Daten also moves the trams to `85:849`, and on which day, can only be seen once the first 2027 day is
+published. The pipeline therefore no longer ties anything to the code: it keeps rows of both codes, reads them as
+one operator (`config.VBZ_OPERATOR`, so trips link even if the two sources switch on different days), and takes a
+line's mode (tram / bus / night) from the hand-kept line lists in `config.CITY_LINES`.
+
 ### Contractors
 
 Bus lines that VBZ runs on behalf of ZVV (including ones driven by contracted companies) appear under **`85:849` with the name "VBZ"**.
@@ -275,7 +282,7 @@ That makes about 75–80 M VBZ rows a year, so a few hundred MB as typed Parquet
 ## 9. Decisions (project owner, 2026-12-05)
 
 1. **Scope: city network only.**
-   - Included: **all VBZ tram lines** (`85:3849`: 2–15, 17, 50, 51), **VBZ buses numbered 31–99** (`85:849`), and **VBZ night lines with at least half of their stops in Zürich**.
+   - Included: **all VBZ tram lines** (2–15, 17, 50, 51; `85:3849` until 2026-12-12), **VBZ buses numbered 31–99** (`85:849`), and **VBZ night lines with at least half of their stops in Zürich**.
      Trams 2, 10 and 12 and buses 61, 66, 89 and 99 leave the city for a few stops. We count the **whole line**, including those stops, because a line is what riders experience.
    - Excluded: three-digit regional buses (161–919). These run mostly or entirely outside the city (0–56% of their stops in Zürich).
      The pipeline still keeps their rows, since filtering by operator is cheap, so the scope can be widened later without reprocessing.
@@ -286,7 +293,11 @@ That makes about 75–80 M VBZ rows a year, so a few hundred MB as typed Parquet
        N13 (71%); N18 (67–72%); N71 (68%); N10 (67%); N14 (65%); N74 (55%).
      - Excluded (6): N91 (37%), N79 (33%), N16 (29%), N30, N34, N36 (0%).
    - The scope is an explicit, hand-maintained list of lines in config, not a rule derived from the data.
-     It has to be checked at each timetable change (next: 2026-12-13, timetable year 2027).
+     It has to be checked at each timetable change.
+   - **Timetable year 2027** (checked against `gtfs_fp2027_20261202`, 2026-12-06): new **bus 43** (two-digit
+     city bus, in) and **night bus N80** (26 of 28 stops in Zürich per the review in `docs/review-findings.md`;
+     to be confirmed from the first 2027 plan file). **Bus 73** and **night bus N8** end; **tram 12** is run by
+     VBG from then on. Lines that end stay in the list, so their data up to the change stays visible.
 2. **DST fall-back hour:** leave out events whose planned or actual time falls in the repeated 02:00–02:59 hour, and say so on the methodology page.
    This affects only the night network for one hour a year.
    Extended in Phase 2 to the part of both clock-change nights after 02:00 (see §10).
@@ -345,6 +356,14 @@ site's methodology page** in plain language.
      series. That way gaps in the real-time data are not read as cancellations; flagged cancellations still widen the
      actual headways.
    - Headways over 60 min are ignored.
+   - **Revised 2026-12-10 (review finding C2):** dropping unknown departures from each series separately let the two
+     series cover different stretches of time, and measured extra trips filled gaps only in the actual series. 325 of
+     11,535 line-days had a negative EWT, and the city-wide figure was negative on three days (2026-06-14: −3.5 s).
+     Now unknown departures, departures outside a high-frequency cell and scheduled gaps over 60 min cut the day into
+     segments; cancelled departures at a segment's ends are dropped; both series cover exactly the same segments;
+     extras count only inside a segment's actual time span. Result: 2026-06-14 city EWT −3.5 → +13.2 s, no line
+     negative (was 9 of 25); 2026-12-03 25.8 → 28.7 s, no line negative (was 1 of 34). Single line-hour cells can
+     still be slightly negative, because each headway counts towards the hour of its later departure.
 5. **Time bands** (stored per day; weekday filtering is left to the site):
    - night: before 05:00, or after midnight;
    - peak_am: 06–09;
@@ -353,4 +372,14 @@ site's methodology page** in plain language.
 6. **Delay added per section** uses the departure delay at both ends (the arrival delay at the last stop). It
    therefore includes the dwell time at the next stop. The delay a trip already has when it leaves its first stop is
    reported separately as "first-stop delay".
-
+7. **Planned time comes from the published timetable (GTFS)**, not from Ist-Daten's own planned columns
+   (review finding C3, 2026-12-10). The Ist planned time is sometimes the dispatch plan of the day: on 2026-12-03,
+   146 measured events differed from GTFS by more than 5 min, and GTFS was closer to the actual time in 108 of them.
+   Passengers read the published timetable, so delays are measured against it.
+8. **Times that are not credible are not counted as measured** (also C3). A measured departure more than 5 min
+   early (`IMPLAUSIBLE_EARLY_S`, not at the last stop) or any time more than 2 h late (`IMPLAUSIBLE_LATE_S`) is
+   flagged `implausible` and treated like a forecast: it ran, but we do not use its time. These are almost always a
+   vehicle that ran a different trip than the one it was logged against (on 2026-12-03, tram 5 trips running a
+   steady 20–30 min "early"). On 2026-12-03: 332 such events of 191,900 (0.17%). Effect on the city figures:
+   early departures 0.52% → 0.27%, on time 71.35% → 71.44%, and section means of −100 s and more per trip on tram 8
+   disappear.
